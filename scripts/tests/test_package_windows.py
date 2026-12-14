@@ -35,7 +35,7 @@ class WindowsPackageTest(unittest.TestCase):
             self.write(self.root / 'native' / name, name)
         for name in ['vulkan-1.dll', 'VulkanRT-License.txt']:
             self.write(self.root / 'native/fallback' / name, name)
-        for name in ['LICENSE', 'docs/WINDOWS.md']:
+        for name in ['LICENSE', 'NOTICE', 'docs/WINDOWS.md']:
             self.write(self.root / name, name)
         self.installer_inputs = None
         self.iscc_args = None
