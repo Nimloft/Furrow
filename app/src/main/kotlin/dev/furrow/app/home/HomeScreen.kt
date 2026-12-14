@@ -244,25 +244,28 @@ private fun Marquee(card: CardModel?, collapse: Float = 0f) {
     fun l(a: Float, b: Float) = a + (b - a) * collapse
     val spoilers = dev.furrow.app.settings.LocalProfileUi.current.spoilers
     val hideBackdrop = card?.hidesImage(spoilers) == true
-    Box(Modifier.fillMaxWidth().height(l(560f, 300f).dp)) {
-        Crossfade(card?.backdropUrl to card?.backdropThumbhash, animationSpec = tween(350), modifier = Modifier.align(Alignment.TopEnd)) { (url, hash) ->
-            Artwork(url, hash, "", Modifier.fillMaxWidth(0.78f).fillMaxHeight().then(if (hideBackdrop) Modifier.blur(40.dp) else Modifier), contentScale = ContentScale.Crop, showTitleTile = false)
+    Box(Modifier.fillMaxWidth().height(l(600f, 300f).dp)) {
+        // The backdrop runs the full width of the page, behind the text and the first row.
+        Crossfade(card?.backdropUrl to card?.backdropThumbhash, animationSpec = tween(350), modifier = Modifier.fillMaxSize()) { (url, hash) ->
+            Artwork(url, hash, "", Modifier.fillMaxSize().then(if (hideBackdrop) Modifier.blur(40.dp) else Modifier), contentScale = ContentScale.Crop,
+                showTitleTile = false, alignment = Alignment.TopCenter)
         }
-        // Fade the backdrop into black on the left and bottom so text and rows stay legible.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, 0.30f to Color.Black, 0.62f to Color.Black.copy(alpha = 0.35f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black)))
+        // Darken it toward the left and the bottom so the text and the rows stay legible.
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.88f), 0.38f to Color.Black.copy(alpha = 0.55f), 0.75f to Color.Black.copy(alpha = 0.05f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.78f to Color.Black.copy(alpha = 0.8f), 1f to Color.Black)))
         if (card != null) {
-            Column(Modifier.padding(start = 64.dp, top = l(52f, 26f).dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(l(10f, 6f).dp)) {
+            Column(Modifier.padding(start = 64.dp, top = l(60f, 26f).dp).widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(l(14f, 6f).dp)) {
                 if (card.logoUrl != null) {
-                    Artwork(card.logoUrl, null, card.title, Modifier.height(l(104f, 58f).dp).widthIn(max = l(420f, 240f).dp).fillMaxWidth(), contentScale = ContentScale.Fit, showTitleTile = false, alignment = Alignment.CenterStart)
+                    Artwork(card.logoUrl, null, card.title, Modifier.height(l(124f, 58f).dp).widthIn(max = l(480f, 240f).dp).fillMaxWidth(), contentScale = ContentScale.Fit, showTitleTile = false, alignment = Alignment.CenterStart)
                 } else {
-                    Text(card.title, color = Color.White, fontSize = l(42f, 30f).sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(card.title, color = Color.White, fontSize = l(58f, 32f).sp, lineHeight = l(64f, 38f).sp, fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val meta = listOfNotNull(card.caption?.takeIf { card.landscape }, card.metaLine.ifBlank { null }).joinToString("  ·  ")
-                if (meta.isNotBlank()) Text(meta, color = Furrow.Text2, fontSize = l(18f, 16f).sp)
+                if (meta.isNotBlank()) Text(meta, color = Furrow.Text2, fontSize = l(19f, 16f).sp, fontWeight = FontWeight.Medium)
                 card.overview?.takeIf { !card.hidesOverview(spoilers) }?.let {
                     Text(
-                        it, color = Furrow.Text, fontSize = 17.sp, lineHeight = 25.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        it, color = Furrow.Text.copy(alpha = 0.9f), fontSize = 18.sp, lineHeight = 27.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.foldAway(collapse),
                     )
                 }

@@ -16,6 +16,11 @@ class SidebarStore {
     /** Null until loaded once, so an empty list means the server has none. */
     val libraries: StateFlow<List<UserLibrary>?> = _libraries
 
+    private val _folded = MutableStateFlow(emptySet<SidebarSection>())
+    /** The sidebar's sections folded away; kept for the session so every page's sidebar matches. */
+    val folded: StateFlow<Set<SidebarSection>> = _folded
+    fun toggle(section: SidebarSection) { _folded.value = _folded.value.let { if (section in it) it - section else it + section } }
+
     fun setProfile(profile: SidebarProfile) { _profile.value = profile }
     fun setLibraries(libraries: List<UserLibrary>) { _libraries.value = libraries }
 

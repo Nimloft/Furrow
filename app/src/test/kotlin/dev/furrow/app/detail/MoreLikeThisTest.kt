@@ -17,10 +17,11 @@ class MoreLikeThisTest {
         assertEquals(false, cards.first().landscape)
     }
 
-    @Test fun goToShowScrollsToTheEpisodeBeforeIt() {
-        // 0 is the page heading, 1 the season buttons, 2 onwards the episodes.
-        assertEquals(1, episodeScrollIndex(0))
-        assertEquals(2, episodeScrollIndex(1))
-        assertEquals(5, episodeScrollIndex(4))
+    @Test fun goToShowStartsTheEpisodeRowOneBeforeIt() {
+        assertEquals(0, episodeRowStart(0))
+        assertEquals(0, episodeRowStart(1))
+        assertEquals(3, episodeRowStart(4))
+        // 0 is the page heading, then the seasons with the episodes under them.
+        assertEquals(1, SeasonsItemIndex)
     }
 }

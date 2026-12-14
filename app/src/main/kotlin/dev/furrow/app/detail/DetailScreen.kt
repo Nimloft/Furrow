@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -112,6 +113,8 @@ fun DetailScreen(koin: Koin, contentId: String, onPlay: (String, Boolean, Int?) 
     onTrailer: (dev.furrow.app.nav.Trailer) -> Unit = {},
     /** Opens another title's page (from More like this). */
     onOpen: (contentId: String) -> Unit = {},
+    /** An episode's page linking back: opens its show, on a season and at an episode when given. */
+    onOpenShow: (seriesId: String, season: Int?, episode: String?) -> Unit = { _, _, _ -> },
     /** A show's season to open on, and an episode of it to scroll to and mark ("Go to show"). */
     initialSeason: Int? = null,
     focusEpisode: String? = null,
@@ -164,7 +167,7 @@ fun DetailScreen(koin: Koin, contentId: String, onPlay: (String, Boolean, Int?) 
         else -> DetailContent(koin, d.toDetailModel(profileUi.spoilers, profileUi.showAdvisoryAge), d, seasons, season,
             episodes.map { if (it.episodeLabels == null && d.episodeLabels != null) it.copy(episodeLabels = d.episodeLabels) else it },
             onSeason = { season = it; episodes = emptyList() }, onPlay = onPlay, contentId = contentId,
-            onPerson = onPerson, onEpisodesChanged = { episodesVersion++ }, onShuffle = onShuffle, onTrailer = onTrailer, onOpen = onOpen, focusEpisode = focusEpisode,
+            onPerson = onPerson, onEpisodesChanged = { episodesVersion++ }, onShuffle = onShuffle, onTrailer = onTrailer, onOpen = onOpen, onOpenShow = onOpenShow, focusEpisode = focusEpisode,
             watchPartyOffered = watchPartyOffered, onWatchTogether = onWatchTogether, libraryId = libraryId,
             onCollection = onCollection, onStudioNetwork = onStudioNetwork)
     }
@@ -186,6 +189,7 @@ private fun DetailContent(
     onShuffle: (contentId: String, shuffleId: String) -> Unit,
     onTrailer: (dev.furrow.app.nav.Trailer) -> Unit,
     onOpen: (contentId: String) -> Unit,
+    onOpenShow: (seriesId: String, season: Int?, episode: String?) -> Unit,
     focusEpisode: String?,
     libraryId: Int?,
     onCollection: (CatalogItemCollection) -> Unit,
@@ -201,14 +205,15 @@ private fun DetailContent(
     fun downloadQuality() = koin.get<org.siloserver.silo.repository.DownloadsRepository>().capability.value
         .effectiveDefault(org.siloserver.silo.model.download.DownloadQuality.fromWire(koin.get<dev.furrow.app.ui.UiPrefs>().downloadQuality))
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    // "Go to show": once the season's episodes are in, scroll so the episode before it sits at the top.
+    // The season's episodes, as a sideways row of cards.
+    val episodeRowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // "Go to show": once the season's episodes are in, scroll the page down to the seasons and episodes.
     var scrolledToEpisode by rememberSaveable(contentId) { mutableStateOf(false) }
     LaunchedEffect(episodes, focusEpisode) {
         if (focusEpisode == null || scrolledToEpisode) return@LaunchedEffect
-        val i = episodes.indexOfFirst { it.contentId == focusEpisode }
-        if (i < 0) return@LaunchedEffect
+        if (episodes.none { it.contentId == focusEpisode }) return@LaunchedEffect
         scrolledToEpisode = true
-        listState.animateScrollToItem(episodeScrollIndex(i))
+        listState.animateScrollToItem(SeasonsItemIndex)
     }
     // Titles like this one, as Silo's web client shows them: loaded after the page itself.
     // A movie in a box set (a franchise) gets a row of the set's films, in release order.
@@ -280,31 +285,47 @@ private fun DetailContent(
     val playFocus = rememberInitialFocus(focusEpisode == null && (!m.isSeries || next != null))
 
     Box(Modifier.fillMaxSize().background(Furrow.Black)) {
-        Artwork(m.backdropUrl, m.backdropThumbhash, "", Modifier.fillMaxWidth().fillMaxHeight(0.85f).align(Alignment.TopEnd).then(if (m.blurBackdrop) Modifier.blur(40.dp) else Modifier), showTitleTile = false)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, 0.25f to Color.Black.copy(alpha = 0.92f), 0.65f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.82f to Color.Black)))
+        // The backdrop fills the page, darkened toward the text on the left and into black at the
+        // bottom, where the rows below the heading scroll over it.
+        Artwork(m.backdropUrl, m.backdropThumbhash, "", Modifier.fillMaxSize().then(if (m.blurBackdrop) Modifier.blur(40.dp) else Modifier),
+            showTitleTile = false, alignment = Alignment.TopCenter)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.94f), 0.30f to Color.Black.copy(alpha = 0.78f), 0.55f to Color.Black.copy(alpha = 0.20f), 0.75f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.40f to Color.Transparent, 0.80f to Color.Black.copy(alpha = 0.85f), 1f to Color.Black)))
+        // Scrolled past the heading, the backdrop sinks into the dark so the episodes and rows read clearly.
+        val sunk by remember(listState) { derivedStateOf { backdropDim(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) } }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = sunk }.background(Color.Black))
 
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
             item {
-                Column(Modifier.padding(start = 64.dp, top = 120.dp, end = 64.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    if (m.logoUrl != null) {
-                        Artwork(m.logoUrl, null, m.title, Modifier.height(170.dp).fillMaxWidth(0.7f), contentScale = ContentScale.Fit, showTitleTile = false, alignment = Alignment.CenterStart)
-                    } else {
-                        Text(m.title, color = Color.White, fontSize = 60.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
+                Column(Modifier.padding(start = 64.dp, top = 100.dp, end = 64.dp).widthIn(max = 860.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // An episode names its show and season above its title, each opening the show's page.
+                    showTrail(item)?.let { trail ->
+                        ShowTrailLinks(trail, onShow = { onOpenShow(trail.seriesId, null, null) },
+                            onSeason = { onOpenShow(trail.seriesId, trail.season, item.contentId) })
                     }
-                    if (m.metaLine.isNotBlank()) Text(m.metaLine, color = Furrow.Text2, fontSize = 20.sp)
-                    m.tagline?.let { Text(it, color = Furrow.Text, fontSize = 20.sp, fontStyle = FontStyle.Italic) }
-                    m.overview?.let { Text(it, color = Furrow.Text, fontSize = 19.sp, lineHeight = 29.sp, maxLines = 4, overflow = TextOverflow.Ellipsis) }
-                    Spacer(Modifier.height(8.dp))
+                    if (m.logoUrl != null) {
+                        Artwork(m.logoUrl, null, m.title, Modifier.padding(bottom = 10.dp).height(150.dp).widthIn(max = 560.dp).fillMaxWidth(), contentScale = ContentScale.Fit, showTitleTile = false, alignment = Alignment.CenterStart)
+                    } else {
+                        Text(m.title, color = Color.White, fontSize = 62.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 66.sp, letterSpacing = (-0.5).sp,
+                            modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                    if (m.metaLine.isNotBlank()) Text(m.metaLine, color = Furrow.Text2, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                    if (m.ratings.isNotEmpty()) RatingsLine(m.ratings)
+                    m.tagline?.let { Text(it, color = Furrow.Text, fontSize = 19.sp, fontStyle = FontStyle.Italic) }
+                    m.overview?.let { Text(it, color = Furrow.Text.copy(alpha = 0.9f), fontSize = 18.sp, lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 780.dp)) }
+                    Spacer(Modifier.height(10.dp))
                     // The buttons may be wider than the text column above them: squeezed, a chip's label wrapped letter by letter.
-                    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         if (m.isSeries) {
                             if (next != null) {
                                 val resume = next.userData.resumePosition() != null
-                                ActionButton(Icons.Filled.PlayArrow, "${if (resume) "Resume" else "Play"} ${next.displayLabel()}", Modifier.focusRequester(playFocus)) { onPlay(next.contentId, false, selected?.fileId) }
+                                PrimaryButton(Icons.Filled.PlayArrow, playEpisodeLabel(resume, next.displayLabel(), next.episodeNumber, startsSeries = next == episodes.firstOrNull() && season == seasons.firstOrNull { !it.isSpecials }?.seasonNumber),
+                                    Modifier.focusRequester(playFocus)) { onPlay(next.contentId, false, selected?.fileId) }
                             }
                         } else {
-                            ActionButton(Icons.Filled.PlayArrow, m.playLabel, Modifier.focusRequester(playFocus)) { onPlay(contentId, false, selected?.fileId) }
+                            PrimaryButton(Icons.Filled.PlayArrow, m.playLabel, Modifier.focusRequester(playFocus)) { onPlay(contentId, false, selected?.fileId) }
                             if (m.canPlayFromStart) ActionButton(Icons.Filled.Replay, "Play from beginning") { onPlay(contentId, true, selected?.fileId) }
                         }
                         if (watchPartyOffered) (if (m.isSeries) next?.contentId?.let { it to "episode" } else contentId to "movie")?.let { (id, type) ->
@@ -331,16 +352,16 @@ private fun DetailContent(
                         watched.value?.let { on ->
                             ToggleChip(if (on) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle, if (on) "Watched" else "Mark as watched", on) { scope.launch { watched.toggle() } }
                         }
+                        StarRating(rating) { stars ->
+                            val before = rating
+                            val next = nextRating(before, stars)
+                            rating = next
+                            ratingFailed = false
+                            scope.launch { if (!actions.setRating(contentId, next)) { rating = before; ratingFailed = true } }
+                        }
                     }
                     if (options.size == 1 && selected != null) {
-                        Text("Available version: ${selected.detail}", color = Furrow.Text3, fontSize = 16.sp)
-                    }
-                    StarRating(rating) { stars ->
-                        val before = rating
-                        val next = nextRating(before, stars)
-                        rating = next
-                        ratingFailed = false
-                        scope.launch { if (!actions.setRating(contentId, next)) { rating = before; ratingFailed = true } }
+                        Text("Available version: ${selected.detail}", color = Furrow.Text3, fontSize = 15.sp)
                     }
                     downloadProblem?.let { Text("Couldn't start the download: $it", color = Furrow.Error, fontSize = 17.sp) }
                     if (watchlist.failed || favorite.failed || watched.failed || ratingFailed) {
@@ -350,10 +371,13 @@ private fun DetailContent(
             }
             if (m.isSeries && seasons.isNotEmpty()) {
                 item {
-                    ArrowRow(contentPadding = PaddingValues(horizontal = 64.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 56.dp, bottom = 20.dp)) {
+                    SectionTitle("Seasons", Modifier.padding(top = 56.dp))
+                    ArrowRow(contentPadding = PaddingValues(horizontal = 64.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), arrowOffsetY = 0.dp) {
                         items(seasons, key = { it.contentId }) { s ->
-                            Pill(s.title ?: if (s.seasonNumber == 0) "Specials" else "Season ${s.seasonNumber}", selected = s.seasonNumber == season) { onSeason(s.seasonNumber) }
+                            SeasonCard(s, selected = s.seasonNumber == season) { onSeason(s.seasonNumber) }
                         }
+                    }
+                    ArrowRow(contentPadding = PaddingValues(horizontal = 64.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 18.dp, bottom = 16.dp)) {
                         if (downloadsOffered && episodes.isNotEmpty()) item(key = "download-season") {
                             Pill("Download season") {
                                 scope.launch {
@@ -377,27 +401,46 @@ private fun DetailContent(
                         }
                     }
                 }
-                items(episodes, key = { it.contentId }) { e ->
-                    // Right-click: catch up to this episode (earlier seasons too), or flip just this one.
-                    androidx.compose.foundation.ContextMenuArea(items = {
-                        val watchedNow = e.userData?.played == true
-                        listOf(
-                            androidx.compose.foundation.ContextMenuItem("Mark watched up to here") {
-                                scope.launch {
-                                    val targets = upToHereTargets(seasons, season, episodes, e.contentId)
-                                    var changed = false
-                                    targets.forEach { id -> if (actions.setWatched(id, true)) changed = true }
-                                    if (changed) onEpisodesChanged()
+                if (episodes.isNotEmpty()) item(key = "episodes") {
+                    // "Go to show" brings its episode into view, with the one before it showing too.
+                    LaunchedEffect(episodes, focusEpisode) {
+                        val i = episodes.indexOfFirst { it.contentId == focusEpisode }
+                        if (i >= 0) episodeRowState.scrollToItem(episodeRowStart(i))
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 28.dp, end = 64.dp), verticalAlignment = Alignment.Bottom) {
+                        SectionTitle("Episodes", Modifier.weight(1f))
+                        Text(if (episodes.size == 1) "1 total" else "${episodes.size} total", color = Furrow.Text3, fontSize = 14.sp,
+                            modifier = Modifier.padding(bottom = 18.dp))
+                    }
+                    val spoilers = dev.furrow.app.settings.LocalProfileUi.current.spoilers
+                    ArrowRow(state = episodeRowState, contentPadding = PaddingValues(horizontal = 64.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp), arrowOffsetY = 50.dp) {
+                        items(episodes, key = { it.contentId }) { e ->
+                            val row = e.toRow(spoilers)
+                            // Right-click: play from the beginning, catch up to this episode (earlier seasons too), or flip just this one.
+                            androidx.compose.foundation.ContextMenuArea(items = {
+                                val watchedNow = e.userData?.played == true
+                                listOfNotNull(
+                                    row.progress?.let { androidx.compose.foundation.ContextMenuItem("Play from beginning") { onPlay(e.contentId, true, episodeFile(e)) } },
+                                    androidx.compose.foundation.ContextMenuItem("Mark watched up to here") {
+                                        scope.launch {
+                                            val targets = upToHereTargets(seasons, season, episodes, e.contentId)
+                                            var changed = false
+                                            targets.forEach { id -> if (actions.setWatched(id, true)) changed = true }
+                                            if (changed) onEpisodesChanged()
+                                        }
+                                    },
+                                    androidx.compose.foundation.ContextMenuItem(if (watchedNow) "Mark as unwatched" else "Mark as watched") {
+                                        scope.launch { if (actions.setWatched(e.contentId, !watchedNow)) onEpisodesChanged() }
+                                    },
+                                )
+                            }) {
+                                EpisodeCard(row, highlighted = e.contentId == focusEpisode,
+                                    onToggleWatched = { now -> actions.setWatched(e.contentId, now).also { if (it) onEpisodesChanged() } },
+                                    onPlay = { onPlay(e.contentId, false, episodeFile(e)) }) {
+                                    onOpen(e.contentId)
                                 }
-                            },
-                            androidx.compose.foundation.ContextMenuItem(if (watchedNow) "Mark as unwatched" else "Mark as watched") {
-                                scope.launch { if (actions.setWatched(e.contentId, !watchedNow)) onEpisodesChanged() }
-                            },
-                        )
-                    }) {
-                        EpisodeRowView(e.toRow(dev.furrow.app.settings.LocalProfileUi.current.spoilers), highlighted = e.contentId == focusEpisode, onToggleWatched = { now -> actions.setWatched(e.contentId, now).also { if (it) onEpisodesChanged() } },
-                            onFromStart = { onPlay(e.contentId, true, episodeFile(e)) }) {
-                            onPlay(e.contentId, false, episodeFile(e))
+                            }
                         }
                     }
                 }
@@ -418,7 +461,7 @@ private fun DetailContent(
             val links = alsoInLinks(collections, item.studios, item.networks)
             if (links.isNotEmpty()) item(key = "also-in") {
                 Column(Modifier.padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Also in", color = Furrow.Text2, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
+                    Text("Also in", color = Furrow.Text, fontSize = 23.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 64.dp))
                     // Wrapped rather than a scrolling row: collections arrive after the studios, and a
                     // scrolling row kept its place on the studio chip, pushing the new chips off its left edge.
@@ -449,8 +492,8 @@ private fun DetailContent(
             }
             if (m.cast.isNotEmpty()) {
                 item {
-                    Text("Cast", color = Furrow.Text2, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 64.dp, top = 56.dp, bottom = 18.dp))
-                    ArrowRow(contentPadding = PaddingValues(horizontal = 64.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), arrowOffsetY = 20.dp) {
+                    SectionTitle("Cast", Modifier.padding(top = 56.dp))
+                    ArrowRow(contentPadding = PaddingValues(horizontal = 64.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), arrowOffsetY = 0.dp) {
                         items(m.cast) { c -> CastView(c, onOpen = c.personId?.let { id -> { onPerson(id, c.name) } }) }
                     }
                 }
@@ -478,21 +521,78 @@ private fun DetailContent(
     }
 }
 
+/** The title page's main button: amber, the one thing to press; white while focused or hovered. */
+@Composable
+private fun PrimaryButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val active = interaction.isActive()
+    Row(
+        modifier.height(ButtonHeight).clip(RoundedCornerShape(ButtonHeight / 2))
+            .background(if (active) Color.White else Furrow.Amber)
+            .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick)
+            .padding(start = 18.dp, end = 26.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Color.Black, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** What the series' play button says: where it picks up, or that it starts the show. */
+internal fun playEpisodeLabel(resume: Boolean, label: String, episodeNumber: Int, startsSeries: Boolean): String = when {
+    resume -> "Resume $label"
+    startsSeries -> "Start from Episode $episodeNumber"
+    else -> "Play $label"
+}
+
+/** How dark the backdrop gets: clear at the top, deepening over the first 700 px of scrolling to 80%. */
+internal fun backdropDim(firstVisibleIndex: Int, firstVisibleOffset: Int): Float =
+    0.8f * if (firstVisibleIndex > 0) 1f else (firstVisibleOffset / 700f).coerceIn(0f, 1f)
+
+/** Every button in the title page's row shares this height. */
+private val ButtonHeight = 54.dp
+
+/** A quieter button beside [PrimaryButton]: dark glass with a hairline edge; white while focused or hovered. */
 @Composable
 internal fun ActionButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val active = interaction.isActive()
+    val shape = RoundedCornerShape(ButtonHeight / 2)
     Row(
-        modifier.height(60.dp).clip(RoundedCornerShape(30.dp))
-            .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
+        modifier.height(ButtonHeight).clip(shape)
+            .background(if (active) Color.White else Color.White.copy(alpha = 0.10f))
+            .then(if (active) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), shape))
             .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick)
-            .padding(start = 22.dp, end = 30.dp),
+            .padding(start = 18.dp, end = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(30.dp))
+        Icon(icon, null, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(10.dp))
-        Text(label, color = if (active) Color.Black else Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(label, color = if (active) Color.Black else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
+}
+
+/** IMDb, TMDB and other outside ratings: each source's name in its own colour, then its score. */
+@Composable
+private fun RatingsLine(ratings: List<org.siloserver.silo.model.catalog.DisplayRating>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        ratings.forEach { r ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                Text(r.name, color = ratingColor(r.source, r.name), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+                Spacer(Modifier.width(7.dp))
+                Text(r.display, color = Furrow.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** The colour each ratings source is known by; neutral for any other. */
+internal fun ratingColor(source: String, name: String): Color = when {
+    source == "imdb" -> Color(0xFFF5C518)
+    source == "tmdb" -> Color(0xFF01B4E4)
+    "tomato" in name.lowercase() || source.startsWith("rt") -> Color(0xFFFA320A)
+    else -> Furrow.Text2
 }
 
 /**
@@ -503,19 +603,22 @@ internal fun ActionButton(icon: ImageVector, label: String, modifier: Modifier =
 private fun ToggleChip(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val active = interaction.isActive()
+    val shape = RoundedCornerShape(ButtonHeight / 2)
     Row(
-        Modifier.height(60.dp).clip(RoundedCornerShape(30.dp))
-            .background(if (active) Color.White else Color.White.copy(alpha = 0.14f))
+        Modifier.height(ButtonHeight).widthIn(min = ButtonHeight).clip(shape)
+            .background(if (active) Color.White else Color.White.copy(alpha = 0.10f))
+            .then(if (active) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), shape))
             .semantics { contentDescription = label }
-            .hoverable(interaction).clickable(interaction, indication = null, onClick = onClick)
+            .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick)
             .animateContentSize()
             .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, null, tint = when { active -> Color.Black; on -> Furrow.Amber; else -> Color.White }, modifier = Modifier.size(30.dp))
+        Icon(icon, null, tint = when { active -> Color.Black; on -> Furrow.Amber; else -> Color.White }, modifier = Modifier.size(24.dp))
         if (active) {
             Spacer(Modifier.width(10.dp))
-            Text(label, color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 8.dp))
+            Text(label, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 8.dp))
         }
     }
 }
@@ -570,77 +673,159 @@ private fun LinkChip(icon: ImageVector, label: String, detail: String?, onClick:
     }
 }
 
+/** How wide an episode card is; its still is 16:9. */
+private val EpisodeCardWidth = 320.dp
+
+/**
+ * One episode as a card in the season's row: its still (with progress, and a tick once watched),
+ * then "S01E01 · Pilot", the air date and runtime, and a short summary. Clicking opens the episode's
+ * page; pointed at, the still shows a play button and a watched toggle; right-click has the rest.
+ */
 @Composable
-private fun EpisodeRowView(e: EpisodeRow, highlighted: Boolean = false, onToggleWatched: suspend (Boolean) -> Boolean,
-    /** Plays it from the beginning (shown once it has progress). */
-    onFromStart: () -> Unit = {}, onClick: () -> Unit) {
+private fun EpisodeCard(e: EpisodeRow, highlighted: Boolean, onToggleWatched: suspend (Boolean) -> Boolean, onPlay: () -> Unit, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val active = interaction.isActive()
     val shape = RoundedCornerShape(10.dp)
-    Row(
-        Modifier.padding(horizontal = 48.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(if (active) Color.White.copy(alpha = 0.10f) else if (highlighted) Color.White.copy(alpha = 0.06f) else Color.Transparent)
-            // The episode "Go to show" came from.
-            .then(if (highlighted) Modifier.border(2.dp, Furrow.Amber.copy(alpha = 0.8f), RoundedCornerShape(16.dp)) else Modifier)
-            .hoverable(interaction).clickable(interaction, indication = null, onClick = onClick).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(320.dp, 180.dp).then(if (active) Modifier.border(3.dp, Color.White, shape) else Modifier).clip(shape)) {
+    val watched = remember(e.id, e.watched) { OptimisticToggle(e.watched, onToggleWatched) }
+    val scope = rememberCoroutineScope()
+    val on = watched.value == true
+    Column(Modifier.width(EpisodeCardWidth)) {
+        Box(
+            Modifier.size(EpisodeCardWidth, EpisodeCardWidth * 9f / 16f).focusCard(active, shape)
+                // The episode "Go to show" came from.
+                .then(if (highlighted && !active) Modifier.border(2.dp, Furrow.Amber, shape) else Modifier)
+                .clip(shape)
+                .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick),
+        ) {
             Artwork(e.stillUrl, e.stillThumbhash, e.title, Modifier.fillMaxSize().then(if (e.blurStill) Modifier.blur(28.dp) else Modifier))
             e.progress?.let { p ->
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.55f))) {
                     Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(Furrow.Amber))
                 }
             }
-            if (e.watched) {
-                Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Check, null, tint = Furrow.Amber, modifier = Modifier.size(18.dp))
-                }
-            }
-            // Quick play: pointing at or focusing the row shows what a click does.
             if (active) {
-                Box(Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(40.dp))
+                val play = remember { MutableInteractionSource() }
+                val playActive = play.isActive()
+                Box(Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape)
+                    .background(if (playActive) Furrow.Amber else Color.Black.copy(alpha = 0.7f))
+                    .hoverable(play).pointerHoverIcon(PointerIcon.Hand).clickable(play, indication = null, onClick = onPlay),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PlayArrow, if (e.progress != null) "Resume" else "Play", tint = if (playActive) Color.Black else Color.White, modifier = Modifier.size(34.dp))
                 }
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    dev.furrow.app.browse.QuickActionButton(if (on) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                        if (on) "Mark as unwatched" else "Mark as watched", on, size = 32.dp) { scope.launch { watched.toggle() } }
+                }
+            } else if (on) {
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)),
+                    contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = Furrow.Amber, modifier = Modifier.size(16.dp)) }
             }
         }
-        Column(Modifier.padding(start = 28.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(e.airDateLabel?.let { if (e.title == it) it else "$it · ${e.title}" } ?: "${e.number}. ${e.title}",
-                color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            e.runtime?.let { Text(it, color = Furrow.Text3, fontSize = 16.sp) }
-            e.overview?.let { Text(it, color = Furrow.Text2, fontSize = 17.sp, lineHeight = 25.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        }
-        val watched = remember(e.id, e.watched) { OptimisticToggle(e.watched, onToggleWatched) }
-        val scope = rememberCoroutineScope()
-        val on = watched.value == true
-        Spacer(Modifier.width(16.dp))
-        ToggleChip(Icons.Filled.PlayArrow, if (e.progress != null) "Resume" else "Play", false, onClick)
-        if (e.progress != null) {
-            Spacer(Modifier.width(12.dp))
-            ToggleChip(Icons.Filled.Replay, "Start over", false, onFromStart)
-        }
-        Spacer(Modifier.width(12.dp))
-        ToggleChip(if (on) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle, if (on) "Mark as unwatched" else "Mark as watched", on) {
-            scope.launch { watched.toggle() }
+        Spacer(Modifier.height(12.dp))
+        Text(e.headline(), color = if (active) Color.White else Furrow.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        e.details()?.let { Text(it, color = Furrow.Text3, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp)) }
+        e.overview?.let {
+            Text(it, color = Furrow.Text2, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
 
-/** A cast member; with [onOpen], clicking opens their other titles. */
+/** The show and season an episode belongs to, for the links above its title. */
+internal data class ShowTrail(val seriesId: String, val show: String, val season: Int?, val seasonLabel: String?)
+
+/** An episode's way back to its show; null for anything else, or when the server doesn't say which show. */
+internal fun showTrail(item: ItemDetail): ShowTrail? {
+    if (item.type != "episode") return null
+    val id = item.seriesId?.takeIf { it.isNotBlank() } ?: return null
+    val season = item.seasonNumber
+    return ShowTrail(id, item.seriesTitle?.takeIf { it.isNotBlank() } ?: "Show", season,
+        season?.let { if (it == 0) "Specials" else "Season $it" })
+}
+
+/** "MobLand  ›  Season 2": each part a link to the show, the season one landing on this episode. */
+@Composable
+private fun ShowTrailLinks(trail: ShowTrail, onShow: () -> Unit, onSeason: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TrailLink(trail.show, onShow)
+        trail.seasonLabel?.let {
+            Text("›", color = Furrow.Text3, fontSize = 17.sp)
+            TrailLink(it, onSeason)
+        }
+    }
+}
+
+@Composable
+private fun TrailLink(text: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val active = interaction.isActive()
+    Text(text, color = if (active) Color.Black else Furrow.Text2, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (active) Color.White else Color.Transparent)
+            .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp))
+}
+
+/** A heading over one of the title page's rows, set like Home's row titles. */
+@Composable
+internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, color = Furrow.Text, fontSize = 23.sp, fontWeight = FontWeight.SemiBold,
+        modifier = modifier.padding(start = 64.dp, bottom = 16.dp))
+}
+
+/** "Season 1 · Specials" as the page and the season cards name them. */
+internal fun seasonName(s: Season): String = s.title ?: if (s.seasonNumber == 0) "Specials" else "Season ${s.seasonNumber}"
+
+/** "8 episodes"; null when the server doesn't say. */
+internal fun episodeCountLabel(count: Int): String? = when {
+    count <= 0 -> null
+    count == 1 -> "1 episode"
+    else -> "$count episodes"
+}
+
+/** One season: its poster with the name and episode count beneath; the season shown below is ringed in amber. */
+@Composable
+private fun SeasonCard(s: Season, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val active = interaction.isActive()
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.width(150.dp).hoverable(interaction).pointerHoverIcon(PointerIcon.Hand)
+            .clickable(interaction, indication = null, onClick = onClick),
+    ) {
+        Box(
+            Modifier.size(150.dp, 225.dp).focusCard(active, shape)
+                .then(if (selected && !active) Modifier.border(2.dp, Furrow.Amber, shape) else Modifier).clip(shape),
+        ) {
+            Artwork(s.posterUrl, s.posterThumbhash, seasonName(s), Modifier.fillMaxSize())
+            if (s.userData?.played == true) {
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)),
+                    contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = Furrow.Amber, modifier = Modifier.size(16.dp)) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(seasonName(s), color = if (selected) Furrow.Amber else if (active) Color.White else Furrow.Text, fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        episodeCountLabel(s.episodeCount)?.let { Text(it, color = Furrow.Text3, fontSize = 13.sp, maxLines = 1) }
+    }
+}
+
+/** A cast member's portrait card; with [onOpen], clicking opens their other titles. */
 @Composable
 private fun CastView(c: CastCard, onOpen: (() -> Unit)?) {
     val interaction = remember { MutableInteractionSource() }
     val active = onOpen != null && interaction.isActive()
+    val shape = RoundedCornerShape(10.dp)
     Column(
-        Modifier.width(140.dp).then(
-            if (onOpen != null) Modifier.hoverable(interaction).clickable(interaction, indication = null, onClick = onOpen) else Modifier,
+        Modifier.width(128.dp).then(
+            if (onOpen != null) Modifier.hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onOpen) else Modifier,
         ),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(120.dp).focusCard(active, CircleShape).clip(CircleShape)) { Artwork(c.photoUrl, c.photoThumbhash, c.name, Modifier.fillMaxSize()) }
+        Box(Modifier.size(128.dp, 170.dp).focusCard(active, shape).clip(shape)) { Artwork(c.photoUrl, c.photoThumbhash, c.name, Modifier.fillMaxSize()) }
         Spacer(Modifier.height(10.dp))
-        Text(c.name, color = Furrow.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        c.role?.let { Text(it, color = Furrow.Text3, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Text(c.name, color = if (active) Color.White else Furrow.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        c.role?.let { Text(it, color = Furrow.Text3, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
@@ -700,11 +885,15 @@ internal fun showsMoreLikeThis(type: String?): Boolean = type?.lowercase() in se
 /** Choosing the stars already given takes the rating away. */
 internal fun nextRating(current: Int?, chosen: Int): Int? = if (current == chosen) null else chosen
 
-/** Your rating: five stars, each a stop for the keyboard and a controller. */
+/** Your rating: five stars in a pill beside the buttons, each a stop for the keyboard and a controller. */
 @Composable
 private fun StarRating(rating: Int?, onChoose: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Your rating", color = Furrow.Text2, fontSize = 17.sp, modifier = Modifier.padding(end = 10.dp))
+    val shape = RoundedCornerShape(ButtonHeight / 2)
+    Row(
+        Modifier.height(ButtonHeight).clip(shape).background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), shape).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         (1..5).forEach { stars ->
             val interaction = remember { MutableInteractionSource() }
             val active = interaction.isActive()
@@ -713,7 +902,7 @@ private fun StarRating(rating: Int?, onChoose: (Int) -> Unit) {
                 if (filled) Icons.Filled.Star else Icons.Outlined.StarBorder,
                 contentDescription = "$stars of 5 stars",
                 tint = if (active) Color.White else if (filled) Furrow.Amber else Furrow.Text3,
-                modifier = Modifier.size(34.dp).clip(CircleShape)
+                modifier = Modifier.size(32.dp).clip(CircleShape)
                     .background(if (active) Color.White.copy(alpha = 0.18f) else Color.Transparent)
                     .hoverable(interaction)
                     .clickable(interaction, indication = null) { onChoose(stars) }.padding(3.dp),
@@ -725,10 +914,9 @@ private fun StarRating(rating: Int?, onChoose: (Int) -> Unit) {
 internal fun moreLikeThis(items: List<org.siloserver.silo.model.catalog.BrowseItem>, contentId: String): List<dev.furrow.app.browse.CardModel> =
     items.filter { it.contentId != contentId }.distinctBy { it.contentId }.map { it.toCard() }
 
-/**
- * The page's list position to scroll to for the season's episode [episodeIndex]: the episode before
- * it, so what came before and after shows too; the season buttons for the first episode. The page
- * lists its heading, then the season buttons, then the episodes.
- */
-internal fun episodeScrollIndex(episodeIndex: Int): Int = if (episodeIndex <= 0) 1 else 1 + episodeIndex
+/** Where the seasons sit in the page's list: after the heading. "Go to show" scrolls here, so the episodes show beneath. */
+internal const val SeasonsItemIndex = 1
+
+/** The first card to show in the episode row for the season's episode [episodeIndex]: the one before it, so what came before shows too. */
+internal fun episodeRowStart(episodeIndex: Int): Int = (episodeIndex - 1).coerceAtLeast(0)
 

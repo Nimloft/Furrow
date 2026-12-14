@@ -87,7 +87,7 @@ fun ArrowRow(
         } else {
             LazyRow(state = state, contentPadding = contentPadding, horizontalArrangement = horizontalArrangement, content = content)
         }
-        val arrowModifier = Modifier.padding(bottom = arrowOffsetY * 2)
+        val arrowModifier = Modifier.padding(bottom = (arrowOffsetY * 2).coerceAtLeast(0.dp))
         AnimatedVisibility(hovered && state.canScrollBackward, Modifier.align(Alignment.CenterStart).then(arrowModifier), enter = fadeIn(), exit = fadeOut()) {
             RowArrowButton(forward = false) { page(-1) }
         }

@@ -220,7 +220,8 @@ fun main(args: Array<String>) {
                     }
                 }
             }
-            MaterialTheme(colorScheme = darkColorScheme(background = Color.Black, surface = Color.Black, primary = Color.White, onPrimary = Color.Black)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = Color.Black, surface = Color.Black, primary = Color.White, onPrimary = Color.Black),
+                typography = dev.furrow.app.ui.FurrowFont.typography()) {
                 // Layouts are specified at 1080p and scaled uniformly to the window (4K is 2×).
                 BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
                     // Settings → Interface → Size (Ctrl + / Ctrl − / Ctrl 0) shrinks the 1080p layout to fit more.
@@ -504,7 +505,8 @@ private fun AppRoutes(koin: Koin, nav: AppNavigator, route: Route) {
             onStudioNetwork = { name, facet -> nav.go(Route.StudioNetwork(name, facet)) },
             onShuffle = { first, shuffleId -> nav.go(Route.Playing(first, shuffleId = shuffleId)) },
             onTrailer = { trailer -> nav.go(Route.Playing("trailer:${trailer.url}", trailer = trailer)) },
-            onOpen = { id -> nav.go(Route.Detail(id)) })
+            onOpen = { id -> nav.go(Route.Detail(id)) },
+            onOpenShow = { id, season, episode -> nav.go(Route.Detail(id, season, episode)) })
         is Route.Person -> AppShell(nav, koin, route) {
             dev.furrow.app.browse.PersonScreen(koin, route.id, route.name, onOpen = { nav.go(Route.Detail(it.openTarget)) })
         }

@@ -36,7 +36,7 @@ internal fun showsBackButton(route: Route): Boolean = when (route) {
     else -> true
 }
 
-/** Of those, the ones drawn inside the sidebar shell, which need room above the page and to clear the rail. */
+/** Of those, the ones drawn inside the sidebar shell, which need room above the page, beside the sidebar. */
 internal fun backButtonSharesShell(route: Route): Boolean =
     showsBackButton(route) && !(route is Route.Detail && dev.furrow.app.browse.parseBoxSetTarget(route.contentId) == null) &&
         route !is Route.RequestDetail && route !is Route.PartyLobby

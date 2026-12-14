@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 /**
  * Browsing chrome stays outside the native player and authentication screens: a visible
  * Back button (Esc, Backspace and the mouse's Back button do the same). Pages with the
- * sidebar draw theirs in the shell, beneath the opening sidebar.
+ * sidebar draw theirs in the shell, beside the sidebar.
  */
 @Composable
 fun BrowseNavigation(nav: AppNavigator, content: @Composable () -> Unit) {

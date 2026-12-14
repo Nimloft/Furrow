@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import dev.furrow.app.splash.SplashArt
 import dev.furrow.app.splash.SplashTimeline
 import dev.furrow.app.ui.FurrowLogo
+import dev.furrow.app.ui.LogoIcon
 import org.jetbrains.skia.EncodedImageFormat
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -32,7 +33,7 @@ import javax.imageio.metadata.IIOMetadataNode
 
 /**
  * `./gradlew :app:runLogoRender --args=DIR` writes every branding image from [FurrowLogo]:
- * the logo on black (`logo-1440.png`), the app icon at each size (`icon-*.png`), the Windows
+ * the amber logo on black (`logo-1440.png`), the app icon at each size (`icon-*.png`), the Windows
  * icon (`furrow.ico`) and the README's startup animation (`splash.gif`).
  */
 fun main(args: Array<String>) {
@@ -48,15 +49,15 @@ fun main(args: Array<String>) {
             Canvas(Modifier.fillMaxSize()) {
                 val b = FurrowLogo.bounds
                 val p = FurrowLogo.path(androidx.compose.ui.geometry.Size(b.width, b.height))
-                translate(b.left, b.top) { drawPath(p, Color.White) }
+                translate(b.left, b.top) { drawPath(p, dev.furrow.app.ui.Furrow.Amber) }
             }
         }
     })
 
     val icons = listOf(512, 256, 128, 64, 48, 32, 24, 16).associateWith { s ->
         render(s) {
-            Box(Modifier.fillMaxSize().clip(RoundedCornerShape((s * 0.22f).dp)).background(Color(0xFF0B0C0F)).padding((s * 0.17f).dp)) {
-                Canvas(Modifier.fillMaxSize()) { drawPath(FurrowLogo.path(size), Color.White) }
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape((s * LogoIcon.CornerFraction).dp)).background(LogoIcon.Tile).padding((s * LogoIcon.InsetFraction).dp)) {
+                Canvas(Modifier.fillMaxSize()) { drawPath(FurrowLogo.path(size), LogoIcon.Mark) }
             }
         }
     }

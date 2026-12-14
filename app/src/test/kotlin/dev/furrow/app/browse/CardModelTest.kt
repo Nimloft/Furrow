@@ -42,6 +42,29 @@ class CardModelTest {
         assertEquals("2021", c.caption)
         assertEquals("http://s/p.jpg", c.imageUrl)
         assertNull(c.progress)
+        kotlin.test.assertTrue(c.captionIsYearAndKind)
+    }
+
+    @Test fun seriesPostersSayTheyAreASeries() {
+        assertEquals("2022 · Series", SectionItem(contentId = "s1", type = "series", title = "Reacher", year = 2022).toCard(landscape = false).caption)
+        assertEquals("Series", SectionItem(contentId = "s2", type = "series", title = "Undated").toCard(landscape = false).caption)
+    }
+
+    @Test fun wideCardsSayHowMuchIsLeftOrThatTheEpisodeIsNext() {
+        val ep = SectionItem(contentId = "e1", type = "episode", title = "Cynthia", seriesTitle = "This Country", seasonNumber = 3, episodeNumber = 3,
+            positionSeconds = 360.0, durationSeconds = 30 * 60.0)
+        assertEquals("24 min left", ep.toCard(landscape = true).detail)
+        assertEquals("1h 5m left", ep.copy(positionSeconds = 60.0, durationSeconds = 66 * 60.0).toCard(landscape = true).detail)
+        assertEquals("Next episode", ep.copy(positionSeconds = null, itemSource = "next_up").toCard(landscape = true).detail)
+        assertNull(ep.toCard(landscape = false).detail)
+        kotlin.test.assertFalse(ep.toCard(landscape = true).captionIsYearAndKind)
+    }
+
+    @Test fun timeLeftNeedsAPositionPartWayThrough() {
+        assertNull(timeLeft(null, 100.0))
+        assertNull(timeLeft(0.0, 100.0))
+        assertNull(timeLeft(100.0, 100.0))
+        assertEquals("1 min left", timeLeft(99.0, 100.0))
     }
 
     @Test fun landscapeFallsBackToThePosterWithoutABackdrop() {

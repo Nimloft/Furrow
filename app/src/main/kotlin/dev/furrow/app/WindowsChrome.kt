@@ -25,17 +25,25 @@ internal object WindowsChrome {
     const val APP_USER_MODEL_ID = "dev.furrow.Furrow"
 
     /**
+     * The ID a build runs under: development builds ("0.9.0-dev") get their own, so the taskbar
+     * shows their own icon rather than an installed Furrow's shortcut, and the two don't group.
+     */
+    fun appUserModelId(version: String = BuildInfo.VERSION): String =
+        if (version.endsWith("-dev")) "$APP_USER_MODEL_ID.Dev" else APP_USER_MODEL_ID
+
+    /**
      * Gives the process Furrow's AppUserModelID before the first window opens,
      * so the taskbar groups and pins the window with the installed shortcuts
      * rather than as a separate Java app. Returns whether it applied.
      */
     fun setAppUserModelId(
         osName: String = System.getProperty("os.name").orEmpty(),
+        id: String = appUserModelId(),
         setId: (String) -> Int = { id -> shell32.SetCurrentProcessExplicitAppUserModelID(WString(id)) },
     ): Boolean {
         if (!osName.startsWith("Windows")) return false
         // S_OK is 0; any HRESULT failure or missing library leaves Windows' default.
-        return runCatching { setId(APP_USER_MODEL_ID) == 0 }.getOrDefault(false)
+        return runCatching { setId(id) == 0 }.getOrDefault(false)
     }
 
     /** DWMWA_USE_IMMERSIVE_DARK_MODE: 20 from Windows 10 20H1, 19 on 1809–1909. */

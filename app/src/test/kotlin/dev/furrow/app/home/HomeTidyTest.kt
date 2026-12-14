@@ -1,7 +1,6 @@
 package dev.furrow.app.home
 
 import dev.furrow.app.browse.captionShown
-import dev.furrow.app.shell.groupLibraries
 import dev.furrow.app.ui.UiPrefs
 import java.nio.file.Files
 import kotlin.test.Test
@@ -18,12 +17,6 @@ class HomeTidyTest {
 
     @Test fun wideCardsAlwaysShowWhichEpisodeTheyAre() {
         assertTrue(captionShown(landscape = true, always = false, active = false))
-    }
-
-    @Test fun moreThanThreeLibrariesFoldUnderOneEntry() {
-        assertFalse(groupLibraries(0))
-        assertFalse(groupLibraries(3))
-        assertTrue(groupLibraries(4))
     }
 
     @Test fun aFocusedRowScrollsToTheTopWithItsTitleShowing() {

@@ -42,7 +42,22 @@ data class CardModel(
     val unwatchedEpisode: Boolean = false,
     /** Whether the picture shown is a still from the episode itself; null when the server doesn't say. */
     val imageIsStill: Boolean? = null,
+    /** A third line under wide cards: how much is left ("13 min left"), or "Next episode". */
+    val detail: String? = null,
+    /** The caption is a poster's year and kind ("2021 · SERIES"), set in small spaced capitals. */
+    val captionIsYearAndKind: Boolean = false,
 )
+
+/** "13 min left", "1h 5m left"; null without a position partway through. */
+fun timeLeft(position: Double?, duration: Double?): String? {
+    if (position == null || duration == null || position <= 0 || duration <= 0 || position >= duration) return null
+    val minutes = kotlin.math.ceil((duration - position) / 60).toInt().coerceAtLeast(1)
+    return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m left" else "$minutes min left"
+}
+
+/** What a series or movie poster says under its title: the year, and "Series" for a show. */
+internal fun yearAndKind(type: String, year: Int): String? =
+    listOfNotNull(year.takeIf { it > 0 }?.toString(), "Series".takeIf { type in setOf("series", "show") }).joinToString(" · ").ifBlank { null }
 
 /** The picture is blurred when the profile hides unwatched episodes' pictures. */
 fun CardModel.hidesImage(prefs: org.siloserver.silo.model.settings.EpisodeSpoilerPrefs): Boolean =
@@ -77,7 +92,7 @@ private fun card(
         title = if (isEpisode) seriesTitle else title,
         caption = if (type == "episode") episodeLabel(season, episode, episodeLabels, airDate)?.let {
             if (isEpisode && title.isNotBlank()) "$it · $title" else it
-        } ?: title.takeIf { isEpisode } else year.takeIf { it > 0 }?.toString(),
+        } ?: title.takeIf { isEpisode } else yearAndKind(type, year),
         imageUrl = image,
         thumbhash = hash,
         landscape = landscape,
@@ -95,6 +110,8 @@ private fun card(
         favorite = favorite,
         unwatchedEpisode = type == "episode" && org.siloserver.silo.model.settings.EpisodeSpoilers.isUnwatched(played, null, position),
         imageIsStill = imageIsStill,
+        detail = if (landscape) timeLeft(position, duration) else null,
+        captionIsYearAndKind = type != "episode",
     )
 }
 
@@ -105,7 +122,10 @@ fun SectionItem.toCard(landscape: Boolean): CardModel = card(
     badges = org.siloserver.silo.overlays.OverlayDataExtractor.fromSectionItem(this), favorite = userState?.isFavorite == true,
     imageIsStill = org.siloserver.silo.model.settings.EpisodeSpoilers.selectedImageIsStill(this).takeIf { landscape } ?: posterIsEpisodeStill,
     episodeLabels = episodeLabels, airDate = airDate,
-).copy(progressUpdatedAt = progressUpdatedAt, seriesId = seriesId, seasonNumber = seasonNumber, itemSource = itemSource)
+).let { c ->
+    c.copy(progressUpdatedAt = progressUpdatedAt, seriesId = seriesId, seasonNumber = seasonNumber, itemSource = itemSource,
+        detail = c.detail ?: "Next episode".takeIf { landscape && itemSource == "next_up" })
+}
 
 fun BrowseItem.toCard(): CardModel = boxSetCard?.toCard() ?: card(
     contentId, type, title, seriesTitle, seasonNumber, episodeNumber, year, runtime, contentRating, overview,

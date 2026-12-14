@@ -25,7 +25,7 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.PersonalDataRepository
 import org.siloserver.silo.repository.ProfileRepository
 
-/** Root pages: the sidebar over the page, which starts right of the rail. */
+/** Root pages: the sidebar, with the page beside it. */
 @Composable
 fun AppShell(nav: AppNavigator, koin: Koin, current: Route, content: @Composable () -> Unit) {
     val prefs = remember { koin.get<UiPrefs>() }
@@ -34,6 +34,7 @@ fun AppShell(nav: AppNavigator, koin: Koin, current: Route, content: @Composable
     val store = remember { koin.get<SidebarStore>() }
     val profile by store.profile.collectAsState()
     val cachedLibraries by store.libraries.collectAsState()
+    val folded by store.folded.collectAsState()
     val serverLibraries = cachedLibraries.orEmpty()
     LaunchedEffect(Unit) {
         val personal = koin.get<PersonalDataRepository>()
@@ -79,7 +80,7 @@ fun AppShell(nav: AppNavigator, koin: Koin, current: Route, content: @Composable
         val saved by remember { koin.get<dev.furrow.app.downloads.DesktopDownloads>() }.rows.collectAsState()
         val downloadsOffered = dev.furrow.app.downloads.rememberDownloadsOffered(koin) || saved.isNotEmpty()
         AppShellContent(nav, current, profile, libraries, unread, requestsEnabled, watchPartyOffered = watchPartyOffered, downloadsOffered = downloadsOffered, notificationsAvailable = capability?.inApp?.enabled != false,
-            notice = notice, update = update, content = content)
+            notice = notice, update = update, folded = folded, onToggle = store::toggle, content = content)
         updateNotice?.let { UpdateNoticeDialog(it) { updates?.dismissNotice() } }
     }
 }
@@ -88,13 +89,15 @@ fun AppShell(nav: AppNavigator, koin: Koin, current: Route, content: @Composable
 @Composable
 internal fun AppShellContent(nav: AppNavigator, current: Route, profile: SidebarProfile?, libraries: List<SidebarLibrary>,
     unread: Int = 0, requestsEnabled: Boolean = false, watchPartyOffered: Boolean = false, downloadsOffered: Boolean = false, notificationsAvailable: Boolean = true, notice: String? = null,
-    update: SidebarUpdate? = null, content: @Composable () -> Unit) {
+    update: SidebarUpdate? = null, folded: Set<SidebarSection> = emptySet(), onToggle: (SidebarSection) -> Unit = {},
+    content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Furrow.Black)) {
         // A row of its own for Back, so the button never covers the page's title.
         val showBack = nav.liveIds.size > 1 && dev.furrow.app.nav.backButtonSharesShell(current)
-        Box(Modifier.fillMaxSize().padding(start = SidebarRail, top = if (showBack) 84.dp else 0.dp)) { content() }
-        if (showBack) dev.furrow.app.nav.BackButton({ nav.back() }, Modifier.padding(start = SidebarRail + 24.dp, top = 24.dp))
-        Sidebar(current, profile, libraries, onGo = nav::go, onProfile = { nav.root(Route.Profiles) }, unread = unread, requestsEnabled = requestsEnabled, watchPartyOffered = watchPartyOffered, downloadsOffered = downloadsOffered, notificationsAvailable = notificationsAvailable, update = update)
+        Box(Modifier.fillMaxSize().padding(start = SidebarWidth, top = if (showBack) 84.dp else 0.dp)) { content() }
+        if (showBack) dev.furrow.app.nav.BackButton({ nav.back() }, Modifier.padding(start = SidebarWidth + 24.dp, top = 24.dp))
+        Sidebar(current, profile, libraries, onGo = nav::go, onProfile = { nav.root(Route.Profiles) }, unread = unread, requestsEnabled = requestsEnabled, watchPartyOffered = watchPartyOffered, downloadsOffered = downloadsOffered, notificationsAvailable = notificationsAvailable, update = update,
+            folded = folded, onToggle = onToggle)
         androidx.compose.animation.AnimatedVisibility(notice != null, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 48.dp),
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
             // Keeps the last text while fading out.

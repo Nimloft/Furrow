@@ -56,7 +56,6 @@ class SidebarUpdateTest {
         assertTrue(update.top >= notifications.bottom, "the entry is below the bell")
         entry().performSemanticsAction(SemanticsActions.RequestFocus)
         entry().assertIsFocused()
-        // Focus opens the sidebar: the label and the subtitle show.
         onNodeWithText("Update ready").assertIsDisplayed()
         onNodeWithText("Restart to update to 0.5.1").assertIsDisplayed()
         onRoot().performKeyInput { pressKey(Key.Enter) }
@@ -68,20 +67,12 @@ class SidebarUpdateTest {
         shell(null)
         onAllNodesWithContentDescription("Update ready").assertCountEquals(0)
         onAllNodesWithContentDescription("Update available").assertCountEquals(0)
-        onAllNodesWithTag(UpdateDotTag, useUnmergedTree = true).assertCountEquals(0)
         onNodeWithContentDescription("Settings").assertExists()
     }
 
-    @Test fun collapsedEntryShowsOnlyTheIconWithADot() = runComposeUiTest {
+    @Test fun theEntrySaysWhatSelectingItDoes() = runComposeUiTest {
         shell(SidebarUpdate("Update ready", "Restart to update to 0.5.1") {})
         onNodeWithContentDescription("Update ready").assertIsDisplayed()
-        onNodeWithTag(UpdateDotTag, useUnmergedTree = true).assertIsDisplayed()
-        onAllNodesWithText("Update ready").assertCountEquals(0)
-        onAllNodesWithText("Restart to update to 0.5.1").assertCountEquals(0)
-        // Opened, the dot gives way to the words.
-        entry().performSemanticsAction(SemanticsActions.RequestFocus)
-        waitForIdle()
-        onAllNodesWithTag(UpdateDotTag, useUnmergedTree = true).assertCountEquals(0)
-        onNodeWithText("Restart to update to 0.5.1").assertIsDisplayed()
+        onNodeWithText("Restart to update to 0.5.1", useUnmergedTree = true).assertIsDisplayed()
     }
 }

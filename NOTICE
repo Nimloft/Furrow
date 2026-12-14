@@ -8,6 +8,11 @@ Silage's development history is available in its repository.
 The shared module is derived from Silo's Android client
 (https://github.com/Silo-Server), licensed under the GNU AGPL v3.0.
 
+Furrow includes the Plus Jakarta Sans font
+(https://github.com/tokotype/PlusJakartaSans), copyright 2020 The Plus Jakarta
+Sans Project Authors, licensed under the SIL Open Font License 1.1; the
+licence is in the app as fonts/OFL-PlusJakartaSans.txt.
+
 Furrow is free software: you can redistribute it and/or modify it under the
 terms of the GNU Affero General Public License as published by the Free
 Software Foundation, either version 3 of the License, or (at your option) any

@@ -57,8 +57,7 @@ internal fun trailerCaption(entry: TrailerRailEntry): String =
 internal fun TrailerRail(entries: List<TrailerRailEntry>, onPlayLocal: (contentId: String, fileId: Int?) -> Unit, onPlayRemote: (TrailerRailEntry.Remote) -> Unit,
     /** A YouTube trailer's card is pointed at or focused, so its streams can be looked up ahead of a click. */
     onPointRemote: (TrailerRailEntry.Remote) -> Unit = {}) {
-    Text("Trailers & More", color = Furrow.Text2, fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 64.dp, top = 56.dp, bottom = 18.dp))
+    SectionTitle("Trailers & More", Modifier.padding(top = 56.dp))
     ArrowRow(contentPadding = PaddingValues(horizontal = 64.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), arrowOffsetY = 28.dp) {
         items(entries, key = { it.key }) { entry ->
             TrailerCard(entry, onPoint = { if (entry is TrailerRailEntry.Remote) onPointRemote(entry) }) {
