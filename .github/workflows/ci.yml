@@ -1,0 +1,46 @@
+name: CI
+on:
+  push:
+    # Release branches too, so Windows builds and tests before anything is tagged.
+    branches: [main, 'release-*']
+  pull_request:
+  # Run it by hand too (Actions → CI → Run workflow), e.g. when a push didn't start it.
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Prepare bundled playback dependencies
+        shell: pwsh
+        run: ./scripts/prepare-windows.ps1
+      - name: Test
+        shell: cmd
+        run: scripts\windows\build-windows.cmd :app:test :player:test :shared:desktopTest --no-daemon --console=plain
+      - name: Test Windows packaging rollback and data exclusion
+        run: python -m unittest discover -s scripts/tests -v
+      - name: Test release signing
+        shell: bash
+        run: bash scripts/tests/test-sign-release.sh
+      # An installer to try on a real PC (never published): download it from the run's Artifacts.
+      - name: Build a test installer
+        shell: pwsh
+        run: |
+          cmd /d /c "scripts\windows\package-windows.cmd <nul"
+          if ($LASTEXITCODE -ne 0) { Get-Content package-windows.log -Tail 40; exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-test-installer
+          path: dist/Furrow-*-Setup.exe
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: windows-test-reports
+          path: '**/build/reports/tests/'

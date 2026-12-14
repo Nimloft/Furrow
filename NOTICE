@@ -1,0 +1,17 @@
+Furrow
+Copyright (C) 2026 minimalhandle
+
+Furrow is a fork of Silage (https://github.com/evman/silage).
+Portions copyright (C) 2026 evman, from Silage.
+Silage's development history is available in its repository.
+
+The shared module is derived from Silo's Android client
+(https://github.com/Silo-Server), licensed under the GNU AGPL v3.0.
+
+Furrow is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See LICENSE.
+
+Furrow is an unofficial client, not affiliated with or endorsed by the Silo
+project. "Silo" is a trademark of Silo Media L.L.C.
