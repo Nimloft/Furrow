@@ -97,10 +97,13 @@ private fun Name(frame: SplashFrame, modifier: Modifier) {
     }
 }
 
-/** The logo at 55% of the canvas (times [grow]), centered. */
+/** The logo at [LogoFraction] of the canvas (times [grow]), centered. */
 private fun DrawScope.drawLogo(color: Color, grow: Float = 1f) {
-    val s = Size(size.width * 0.55f * grow, size.height * 0.55f * grow)
+    val s = Size(size.width * LogoFraction * grow, size.height * LogoFraction * grow)
     translate((size.width - s.width) / 2, (size.height - s.height) / 2) {
         drawPath(FurrowLogo.path(s), color)
     }
 }
+
+/** How much of the splash's box the logo fills: small enough that the F's foot clears "FURROW" below it. */
+internal const val LogoFraction = 0.46f
