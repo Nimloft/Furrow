@@ -8,7 +8,7 @@ media server. Furrow is a fork of Silage that continues its Windows version.
 Windows 10/11 (x64) is required. No Java installation, mpv installation or admin
 rights are needed.
 
-[Download Furrow-Setup.exe](https://github.com/minimalhandle/furrow/releases/latest/download/Furrow-Setup.exe) and run it.
+[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) and run it.
 There is no wizard: it installs for your Windows user only, into
 `%LOCALAPPDATA%\Programs\Furrow`, adds Furrow to the Start menu (so Windows search
 finds it) and the Desktop, and starts it. Java and mpv are bundled; nothing is

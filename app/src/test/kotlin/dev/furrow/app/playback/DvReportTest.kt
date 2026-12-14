@@ -83,7 +83,7 @@ class DvReportTest {
     @Test fun opensAPrefilledGitHubIssue() {
         val text = report()
         val url = DvReport.issueUrl(text)
-        assertTrue(url.startsWith("https://github.com/minimalhandle/furrow/issues/new?"))
+        assertTrue(url.startsWith("https://github.com/minimalhandle/Furrow/issues/new?"))
         val body = URLDecoder.decode(url.substringAfter("body="), Charsets.UTF_8)
         assertContains(body, "0146d0004c025d89606f87")
     }

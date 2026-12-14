@@ -3,7 +3,7 @@
 ## 0.9.0 — 2026-12-14 (Furrow)
 
 - First release of Furrow, which continues Silage's Windows version as its own
-  project at github.com/minimalhandle/furrow.
+  project at github.com/minimalhandle/Furrow.
 - On first start Furrow copies Silage's settings, sign-in and window layout, and
   moves its downloads, from `%APPDATA%\Silage` and `%LOCALAPPDATA%\Silage`. Silage
   is otherwise left as it is.

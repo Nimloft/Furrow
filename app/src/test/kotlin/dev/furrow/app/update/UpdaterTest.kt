@@ -55,7 +55,7 @@ class UpdaterTest {
         cacheDir.toFile().deleteRecursively()
     }
 
-    private fun downloadBase(tag: String) = "https://github.com/minimalhandle/furrow/releases/download/$tag"
+    private fun downloadBase(tag: String) = "https://github.com/minimalhandle/Furrow/releases/download/$tag"
 
     /** Publishes a signed release [v] with every install type's asset; returns the .deb's bytes. */
     private fun publish(v: String, tamperDeb: Boolean = false): ByteArray {
@@ -69,7 +69,7 @@ class UpdaterTest {
         val assets = all.keys.associateWith { "${downloadBase(tag)}/$it" }
         all.forEach { (name, bytes) -> served[assets.getValue(name)] = bytes }
         if (tamperDeb) served[assets.getValue("furrow_${v}_amd64.deb")] = "tampered".toByteArray()
-        source.release = Release(tag, Version.parse(v)!!, "https://github.com/minimalhandle/furrow/releases/tag/$tag", assets)
+        source.release = Release(tag, Version.parse(v)!!, "https://github.com/minimalhandle/Furrow/releases/tag/$tag", assets)
         return files.getValue("furrow_${v}_amd64.deb")
     }
 
@@ -138,7 +138,7 @@ class UpdaterTest {
         assertEquals(Version(0, 5, 0), updater.latest.value?.version)
         publish("0.5.1")
         check(updater)
-        assertEquals("https://github.com/minimalhandle/furrow/releases/tag/v0.5.1", updater.latest.value?.notesUrl)
+        assertEquals("https://github.com/minimalhandle/Furrow/releases/tag/v0.5.1", updater.latest.value?.notesUrl)
         // An unanswered check keeps the last release found.
         source.release = null
         check(updater)
@@ -232,7 +232,7 @@ class UpdaterTest {
         val release = source.release!!
         source.release = release.copy(
             tag = "v0.5.2", version = Version(0, 5, 2),
-            assets = release.assets.mapValues { (name, _) -> "https://github.com/minimalhandle/furrow/releases/latest/download/$name" },
+            assets = release.assets.mapValues { (name, _) -> "https://github.com/minimalhandle/Furrow/releases/latest/download/$name" },
         )
         requested.clear()
         check(updater)
@@ -269,7 +269,7 @@ class UpdaterTest {
         publish("0.5.1")
         check(updater)
         assertEquals(
-            UpdateState.Available(Version(0, 5, 1), "https://github.com/minimalhandle/furrow/releases/tag/v0.5.1"),
+            UpdateState.Available(Version(0, 5, 1), "https://github.com/minimalhandle/Furrow/releases/tag/v0.5.1"),
             updater.state.value,
         )
         assertEquals(emptyList(), requested)

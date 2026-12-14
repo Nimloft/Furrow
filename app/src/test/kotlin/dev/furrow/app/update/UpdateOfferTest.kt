@@ -34,13 +34,13 @@ class UpdateOfferTest {
 
     private fun publish(missingDeb: Boolean = false, asset: String = "furrow_${v}_amd64.deb") {
         val tag = "v$v"
-        val base = "https://github.com/minimalhandle/furrow/releases/download/$tag"
+        val base = "https://github.com/minimalhandle/Furrow/releases/download/$tag"
         val deb = asset to "deb".toByteArray()
         val sums = UpdateTestKeys.sums(deb)
         val files = mapOf(deb, "SHA256SUMS" to sums, "SHA256SUMS.sig" to keys.sign(sums).toByteArray())
         val assets = files.keys.associateWith { "$base/$it" }
         files.forEach { (name, bytes) -> if (!(missingDeb && name == deb.first)) served[assets.getValue(name)] = bytes }
-        release = Release(tag, v, "https://github.com/minimalhandle/furrow/releases/tag/$tag", assets)
+        release = Release(tag, v, "https://github.com/minimalhandle/Furrow/releases/tag/$tag", assets)
     }
 
     private fun TestScope.offer(
@@ -188,7 +188,7 @@ class UpdateOfferTest {
         check(updater)
         offer.select()
         runCurrent()
-        assertEquals(listOf("https://github.com/minimalhandle/furrow/releases/tag/v0.5.1"), opened)
+        assertEquals(listOf("https://github.com/minimalhandle/Furrow/releases/tag/v0.5.1"), opened)
         assertEquals(0, exits)
     }
 }

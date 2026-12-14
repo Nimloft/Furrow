@@ -58,7 +58,7 @@ object DvReport {
     fun issueUrl(report: String): String {
         fun enc(s: String) = URLEncoder.encode(s, Charsets.UTF_8)
         val body = "$report\n**Which display or connection is this about, and what happens with Dolby Vision?**\n\n"
-        return "https://github.com/minimalhandle/furrow/issues/new?title=${enc("Dolby Vision hardware report")}&body=${enc(body)}"
+        return "https://github.com/minimalhandle/Furrow/issues/new?title=${enc("Dolby Vision hardware report")}&body=${enc(body)}"
     }
 
     private fun read(file: Path) = Files.readString(file).trim()

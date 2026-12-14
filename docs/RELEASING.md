@@ -29,7 +29,7 @@ and tag, and tag again.
 ### After promote: smoke check
 
 ```sh
-base=https://github.com/minimalhandle/furrow/releases/latest/download
+base=https://github.com/minimalhandle/Furrow/releases/latest/download
 for f in Furrow-Setup.exe SHA256SUMS SHA256SUMS.sig; do
   curl -fsIL -o /dev/null -w "%{http_code} $f\n" "$base/$f"
 done

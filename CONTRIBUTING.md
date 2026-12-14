@@ -5,7 +5,7 @@ Furrow is a Windows client for Silo, forked from Silage. Work happens on `main`.
 ## Get the source
 
 ```sh
-git clone https://github.com/minimalhandle/furrow.git
+git clone https://github.com/minimalhandle/Furrow.git
 cd furrow
 git switch -c your-change
 ```

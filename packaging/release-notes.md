@@ -12,12 +12,12 @@ an update, so this one install is by hand.
 
 ### Windows 10/11 x64
 
-[Download Furrow-Setup.exe](https://github.com/minimalhandle/furrow/releases/download/v@VERSION@/Furrow-Setup.exe) and run it. It installs per user with no
+[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/download/v@VERSION@/Furrow-Setup.exe) and run it. It installs per user with no
 administrator access and no wizard, then starts Furrow. No Java or mpv installation
 is needed.
 
 The Windows build is unsigned, so SmartScreen may show a first-run warning.
-See [Windows instructions](https://github.com/minimalhandle/furrow/blob/v@VERSION@/docs/WINDOWS.md).
+See [Windows instructions](https://github.com/minimalhandle/Furrow/blob/v@VERSION@/docs/WINDOWS.md).
 
 Versioned and stable-named downloads contain the same build. The signed `SHA256SUMS`
 covers both.

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/minimalhandle/furrow/releases/latest/download/Furrow-Setup.exe"><b>Download for Windows</b></a>
+  <a href="https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe"><b>Download for Windows</b></a>
   &nbsp;·&nbsp;
   <a href="CHANGELOG.md">What's new</a>
 </p>
@@ -27,7 +27,7 @@
 
 ### Windows
 
-[Download **Furrow-Setup.exe**](https://github.com/minimalhandle/furrow/releases/latest/download/Furrow-Setup.exe) and run it. Furrow installs in seconds without administrator access and adds itself to the Start menu and desktop. Windows 10 and 11 (x64).
+[Download **Furrow-Setup.exe**](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) and run it. Furrow installs in seconds without administrator access and adds itself to the Start menu and desktop. Windows 10 and 11 (x64).
 
 ### Fullscreen or a window
 
@@ -85,7 +85,7 @@ On a text box, a controller's A opens an on-screen keyboard.
 
 ## Help
 
-- **Something not working?** [Open an issue](https://github.com/minimalhandle/furrow/issues) and attach the logs from the folder shown in **Settings → About**.
+- **Something not working?** [Open an issue](https://github.com/minimalhandle/Furrow/issues) and attach the logs from the folder shown in **Settings → About**.
 - **Windows details:** [docs/WINDOWS.md](docs/WINDOWS.md)
 - **Building or contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
 

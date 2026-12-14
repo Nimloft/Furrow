@@ -41,7 +41,7 @@ fun updateHttpClient(): HttpClient =
 /** The latest release of [repo] from the GitHub API (unauthenticated, so rate-limited). */
 class GitHubReleaseSource(
     private val http: HttpClient = updateHttpClient(),
-    private val repo: String = "minimalhandle/furrow",
+    private val repo: String = "minimalhandle/Furrow",
     private val apiBase: String = "https://api.github.com",
     private val appVersion: String = BuildInfo.VERSION,
 ) : ReleaseSource {
