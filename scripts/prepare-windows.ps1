@@ -1,16 +1,16 @@
-param([string]$JdkHome = $env:JAVA_HOME)
+param([string]$JdkHome = $env:JAVA_HOME,[switch]$Standalone)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot -Parent
 
 # Reuse an installed JDK without copying its hundreds of megabytes into git.
-if ($JdkHome) {
+if (!$Standalone -and $JdkHome) {
     if (-not (Test-Path (Join-Path $JdkHome 'bin\jpackage.exe'))) { throw 'A full JDK 21 is required' }
     New-Item -ItemType Directory -Force (Join-Path $root 'toolchains') | Out-Null
     $link = Join-Path $root 'toolchains\jdk-ci'
     if (-not (Test-Path $link)) { New-Item -ItemType Junction -Path $link -Target $JdkHome | Out-Null }
 }
-if (-not (Get-ChildItem (Join-Path $root 'toolchains\jdk-*') -Directory -ErrorAction SilentlyContinue)) {
+if (!$Standalone -and -not (Get-ChildItem (Join-Path $root 'toolchains\jdk-*') -Directory -ErrorAction SilentlyContinue)) {
     throw 'Set JAVA_HOME to JDK 21 or unpack it under toolchains\jdk-*'
 }
 

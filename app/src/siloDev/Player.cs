@@ -205,6 +205,7 @@ namespace Furrow.SiloDev
         async void FinishTitle()
         {
             if(mpv==IntPtr.Zero || finishing)return;
+            if(localMovie!=null){StopPlayer(false);return;}
             finishing=true;
             var page=watchPage;
             Command("set","pause","yes");
@@ -226,6 +227,8 @@ namespace Furrow.SiloDev
             Controls.Add(fallback);
             fallback.Click += delegate { PlayInWindow(); };
             core.SourceChanged += (sender, change) => {
+                CloseKeyboard();
+                if(localMovie!=null)return;
                 if (!change.IsNewDocument && watchPage != null && IsWatch(core.Source) && ItemFromRoute(server, watchPage) == CurrentItem()) return;
                 fallback.Hide();
                 requested.Clear();
@@ -250,7 +253,7 @@ namespace Furrow.SiloDev
                 }
                 if (watchPage != null && (preferMpv || directOnly) && !pending) {
                     var route = watchPage;
-                    BeginInvoke(new Action(delegate { if (watchPage == route && web.Visible) PlayInWindow(); }));
+                    BeginInvoke(new Action(delegate { if (watchPage == route && web.Visible) PlayInWindow(true); }));
                 }
             };
             core.WebResourceResponseReceived += async (sender, e) => {
@@ -299,11 +302,17 @@ namespace Furrow.SiloDev
                 double time = Number("time-pos");
                 if (time >= 0) { position = time; loadingTicks = 0; }
                 else if (++loadingTicks > 30 || Number("idle-active") == 1) {
+                    if(localMovie!=null){StopPlayer(false);Notice("Cannot open this file.");return;}
                     StopPlayer(true);
                     BrowserBadge("mpv could not open this stream");
                     return;
                 }
                 if(hud!=null)hud.RefreshState();
+                if(localMovie!=null){
+                    if(Number("eof-reached")==1){StopPlayer(false,true);}
+                    else if(++checkpoint>=10){checkpoint=0;SaveLocal(false);}
+                    return;
+                }
                 if (Number("eof-reached")==1) {
                     var active=surface;
                     finishing=true;
@@ -320,7 +329,7 @@ namespace Furrow.SiloDev
                 if(closingPlayer)return;
                 closingPlayer=true;
                 Command("set","pause","yes");
-                await Task.WhenAny(SyncPosition(true),Task.Delay(600));
+                if(localMovie==null)await Task.WhenAny(SyncPosition(true),Task.Delay(600));
                 if(surface!=null)StopPlayer(false);
                 await Task.Delay(250);
                 if(!IsDisposed)Close();
@@ -352,7 +361,7 @@ namespace Furrow.SiloDev
             return uri.AbsoluteUri;
         }
 
-        async void PlayInWindow()
+        async void PlayInWindow(bool automatic=false)
         {
             if (pending || surface != null) return;
             var id = CurrentItem();
@@ -375,7 +384,11 @@ namespace Furrow.SiloDev
                 }
                 string selected = null;
                 for (int i = 0; i < 60 && !IsDisposed && web.Visible && CurrentItem() == id; i++) {
-                    if (watchPage != null) {
+                    if(automatic && !preferMpv){
+                        // Direct Play Guarantee needs only the plan, even if
+                        // the web stream cannot be opened by a native player.
+                        if(delivery!="unknown")break;
+                    } else if (watchPage != null) {
                         selected = await ResolveMedia(watchPage);
                         if (selected != null) break;
                         if (stream != null && i >= (planStart>0 ? 4 : 12) && candidates.Count == 0) { selection = "Silo playback plan"; selected = stream; break; }
@@ -392,7 +405,11 @@ namespace Furrow.SiloDev
                     }
                     await core.ExecuteScriptAsync("document.removeEventListener('play',window.frBlock,true);delete window.frBlock");
                     core.IsMuted=false;
-                    if(selected==null)await core.ExecuteScriptAsync("document.querySelector('video')?.play()");
+                }
+                if(automatic && !preferMpv){
+                    await core.ExecuteScriptAsync("document.removeEventListener('play',window.frBlock,true);delete window.frBlock;document.querySelector('video')?.play().catch(()=>{})");
+                    core.IsMuted=false;
+                    return;
                 }
                 if (selected == null) {
                     await core.ExecuteScriptAsync("document.removeEventListener('play',window.frBlock,true);delete window.frBlock;document.querySelector('video')?.play()");
@@ -423,7 +440,7 @@ namespace Furrow.SiloDev
             finally {
                 pending = false;
                 if(!IsDisposed && watchPage!=null && CurrentItem()!=id && (preferMpv || directOnly))
-                    BeginInvoke(new Action(delegate {if(watchPage!=null && surface==null)PlayInWindow();}));
+                    BeginInvoke(new Action(delegate {if(watchPage!=null && surface==null)PlayInWindow(true);}));
             }
         }
 
@@ -472,7 +489,12 @@ namespace Furrow.SiloDev
 
             mpv_set_option_string(mpv, "keep-open", "yes");
             mpv_set_option_string(mpv, "msg-level", "all=no");
-            mpv_set_option_string(mpv, "demuxer-lavf-o", "protocol_whitelist=http,https,tcp,tls,crypto,httpproxy");
+            if(localMovie!=null){
+                mpv_set_option_string(mpv,"access-references","no");
+                mpv_set_option_string(mpv,"autoload-files","no");
+                mpv_set_option_string(mpv,"load-unsafe-playlists","no");
+            }
+            mpv_set_option_string(mpv, "demuxer-lavf-o", localMovie!=null?"protocol_whitelist=file":"protocol_whitelist=http,https,tcp,tls,crypto,httpproxy");
             if (position > 0) mpv_set_option_string(mpv, "start", position.ToString(CultureInfo.InvariantCulture));
             finishing=suggestRoute=false;
             loadingTicks = 0;
@@ -485,9 +507,11 @@ namespace Furrow.SiloDev
             poll.Start();
         }
 
-        void StopPlayer(bool resume)
+        void StopPlayer(bool resume,bool ended=false)
         {
             poll.Stop();
+            bool offline=localMovie!=null;
+            if(offline){SaveLocal(ended);localMovie=null;}
             if(savedMatch.HasValue){matchRate=savedMatch.Value;savedMatch=null;}
             inspector=null;
             if(hud!=null){hud.Dispose();hud=null;}
@@ -499,6 +523,7 @@ namespace Furrow.SiloDev
                 mpv_terminate_destroy(handle);
             }
             if (surface != null) { surface.Dispose(); surface = null; }
+            if(offline){RenderLibrary();if(ownerKey!="" && !closingPlayer)Work(Reconcile);return;}
             web.Focus();
             if (!IsDisposed && web.CoreWebView2 != null) {
                 web.CoreWebView2.IsMuted = setup.Visible;

@@ -1,18 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 — 2026-12-15
 
-### Windows dev build
+### Standalone Windows app
 
 - Furrow now loads the connected server’s Silo interface in WebView2.
-  Server UI updates appear without rebuilding Furrow. The dev profile
+  Server UI updates appear without rebuilding Furrow. The new profile
   remembers the server and web sign-in. Ctrl+L changes servers.
 - The animated Furrow logo covers startup while Silo loads. Returning
   users go straight to the saved server without the address form flashing.
-- F2 opens Furrow tools for appearance, playback and the native companion.
-  Downloads and other companion features still use a separate sign-in.
-- Local builds replace `dist/Furrow-dev` after a successful build. Smoke
-  tests use a temporary directory and leave the installed dev image alone.
+- F2 opens Furrow tools for appearance, playback, downloads and keyboard.
+  The Windows app runs in one window using the current Silo sign-in.
+  It no longer bundles the native companion or needs a Java runtime.
+- The new profile requires a first sign-in. Earlier settings and offline
+  files stay on disk and are not imported.
+- Restored automatic update checks on startup, background downloads and
+  one-click installation with restart. F2 includes Check for updates.
+  Furrow verifies the Ed25519 signature on the checksum list and checks
+  the installer against it again immediately before running it.
 
 ### Home and discovery
 
@@ -30,7 +35,9 @@
   change poster shape and size. Large posters now have room for captions.
 - Updated the typography, icons, splash screen and branding. Removed gold
   hover outlines and fixed the black background behind the logo on hover.
-  Furrow home and the Dusk theme can each be switched off.
+  Choose Noir, Lagoon or Velvet from Customise or F2 to theme the shell,
+  Silo interface, player controls, downloads and keyboard. F2 also restores
+  the server appearance.
 
 ### Playback
 
@@ -62,11 +69,21 @@
 - Ctrl+Shift+R opens route recovery. Furrow can offer to resume the same
   title after a switch. A different server address may require sign-in.
 
-### Native companion
+### Windows controls and downloads
 
-- Added settings search, updated profile screens, expanded biographies
-  and filmography filters, and refined title actions and card captions.
-  Added tests for navigation, settings search and card metadata.
+- Open Downloads from navigation or Ctrl+D. Save movies, episodes and
+  supported seasons, pause and resume transfers and play saved files
+  offline. Reopen Downloads online to sync pending playback progress.
+  Existing companion downloads stay in their previous location.
+- Episode downloads now use both the series and episode IDs, start at
+  the saved Silo position and handle files larger than 2 GiB.
+- Gamepad navigation skips the hidden accessibility link. Tab still
+  reveals it above the page, clear of the Furrow logo.
+- Added gamepad navigation, playback shortcuts and an on-screen keyboard
+  for server entry, sign-in, search and other text fields. Use F4 or
+  select a field with A.
+- Windows taskbar thumbnails now offer seek, play or pause and next
+  episode controls. Taskbar progress follows Silo and mpv playback.
 
 ## 0.9.0 — 2026-12-14 (Furrow)
 

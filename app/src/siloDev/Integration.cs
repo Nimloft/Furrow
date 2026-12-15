@@ -36,11 +36,18 @@ namespace Furrow.SiloDev
             InstallHome(core);
             core.DOMContentLoaded += async delegate {
                 if (server == null || !SameOrigin(server, new Uri(core.Source))) return;
-                try { await core.ExecuteScriptAsync(Overlay(Omega(server))); await core.ExecuteScriptAsync(Resource("Home", false)); }
+                try { await core.ExecuteScriptAsync(Overlay(Omega(server))); await core.ExecuteScriptAsync(Resource("Home", false)); await core.ExecuteScriptAsync(Resource("Controls", false)); }
                 catch (InvalidOperationException) { }
             };
             core.NewWindowRequested += (s, e) => {
                 e.Handled = true;
+                if(e.IsUserInitiated && SameOrigin(server,new Uri(core.Source))){
+                    if(ThemeLink(e.Uri))return;
+                    Uri link;
+                    if(Uri.TryCreate(e.Uri,UriKind.Absolute,out link) && SameOrigin(server,link) && link.Fragment=="#furrow-downloads"){
+                        BeginInvoke(new Action(ShowDownloads));return;
+                    }
+                }
                 if (e.IsUserInitiated && e.Uri == OmegaTest && Omega(server) &&
                     SameOrigin(server, new Uri(core.Source))) BeginInvoke(new Action(OpenOmega));
             };
@@ -85,7 +92,7 @@ namespace Furrow.SiloDev
         {
             var original = server;
             var apply = new Button { Dock = DockStyle.Bottom, Height = 52, Visible = false,
-                BackColor = System.Drawing.Color.FromArgb(246,184,94), ForeColor = System.Drawing.Color.Black,
+                BackColor = RGB(Palette.Primary), ForeColor = RGB(Palette.Ink),
                 FlatStyle = FlatStyle.Flat, Font = Font };
             dialog.Controls.Add(apply);
             apply.BringToFront();

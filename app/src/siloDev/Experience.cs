@@ -76,12 +76,16 @@ namespace Furrow.SiloDev
                         var items=new List<Dictionary<string,object>>();
                         foreach(Dictionary<string,object> item in (IList)data["items"]){
                             var clean=new Dictionary<string,object>();
-                            foreach(var k in new[]{"content_id","play_content_id","title","series_title","year","episode_number","season_number","genres","position_seconds","backdrop_url","series_backdrop_url","overview","runtime","type"})
+                            foreach(var k in new[]{"content_id","play_content_id","title","series_title","series_id","year","episode_number","season_number","genres","position_seconds","backdrop_url","series_backdrop_url","overview","runtime","type"})
                                 if(item.ContainsKey(k))clean[k]=item[k];
                             object state;
                             if(item.TryGetValue("user_state",out state) && state is Dictionary<string,object>){
-                                object played;
-                                if(((Dictionary<string,object>)state).TryGetValue("played",out played))clean["user_state"]=new { played=played };
+                                var status=new Dictionary<string,object>();
+                                foreach(var field in new[]{"played","watched_count","not_interested"}){
+                                    object value;
+                                    if(((Dictionary<string,object>)state).TryGetValue(field,out value))status[field]=value;
+                                }
+                                clean["user_state"]=status;
                             }
                             items.Add(clean);
                         }
@@ -194,7 +198,7 @@ namespace Furrow.SiloDev
             list.Controls.Add(new Label{AutoSize=true,Text="Current route    "+server.Host+"\n\n"+(entries.Length==0?"Run the Omega test to save recommendations.":"Saved recommendations      ·      Direct / CDN / CDN2\n"+string.Join("\n",entries))+"\n"});
             foreach(var name in new[]{"silo.ompremium.cc","silo.cdn.ompremium.cc","silocdn2.ompremium.cc"}){
                 var target=new Uri("https://"+name);
-                var b=new Button{Width=670,Height=42,FlatStyle=FlatStyle.Flat,Enabled=!SameOrigin(server,target),
+                var b=new Button{BackColor=RGB(Palette.Raised),ForeColor=ForeColor,Width=670,Height=42,FlatStyle=FlatStyle.Flat,Enabled=!SameOrigin(server,target),
                   Text=(entries.Length>0 && entries[0].Contains(" "+name+" ")?"Recommended   ·   ":"")+name};
                 b.Click+=async delegate{
                     if(MessageBox.Show(dialog,"Switch to "+name+"? You may need to sign in again."+

@@ -24,10 +24,7 @@ namespace Furrow.SiloDev
             bool dirty=true, dragging;
             Rectangle seek;
             Graphics canvas;
-            readonly Color ink=Color.FromArgb(18,23,29);
-            readonly Color accent=Color.FromArgb(249,185,111);
-            readonly Color soft=Color.FromArgb(213,219,226);
-            static readonly Color white=Color.White;
+            readonly Color ink,accent,soft,white;
 
             protected override bool ShowWithoutActivation { get {return true;} }
             protected override CreateParams CreateParams {
@@ -36,6 +33,10 @@ namespace Furrow.SiloDev
             public Hud(Furrow owner)
             {
                 player=owner;
+                ink=RGB(owner.Palette.Panel);
+                accent=RGB(owner.Palette.Primary);
+                soft=RGB(owner.Palette.Muted);
+                white=RGB(owner.Palette.Text);
                 FormBorderStyle=FormBorderStyle.None;
                 StartPosition=FormStartPosition.Manual;
                 ShowInTaskbar=false;
@@ -165,7 +166,7 @@ namespace Furrow.SiloDev
                     canvas.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     hits.Clear();
                     var band=new Rectangle(0,h-216,w,217);
-                    using(var brush=new LinearGradientBrush(band,Color.FromArgb(0,0,0,0),Color.FromArgb(236,0,0,0),90f))
+                    using(var brush=new LinearGradientBrush(band,Color.FromArgb(0,0,0,0),Color.FromArgb(246,RGB(player.Palette.Base)),90f))
                         canvas.FillRectangle(brush,band);
                     int y=h-48, center=w/2, pad=w>900?30:16;
                     bool narrow=w<920;
@@ -233,8 +234,8 @@ namespace Furrow.SiloDev
                     if(player.hasNext)items.Add(Tuple.Create("Next episode",new Action(player.NextEpisode)));
                     items.Add(Tuple.Create("Mute / unmute",new Action(()=>player.Command("cycle","mute"))));
                     items.Add(Tuple.Create("Playback Inspector       F3",new Action(player.PlaybackStatus)));
-                    if(Omega(player.server))items.Add(Tuple.Create("Omega routes",new Action(player.RouteChoice)));
-                    items.Add(Tuple.Create("Switch to web player",new Action(player.WebPlayer)));
+                    if(player.localMovie==null && Omega(player.server))items.Add(Tuple.Create("Omega routes",new Action(player.RouteChoice)));
+                    if(player.localMovie==null)items.Add(Tuple.Create("Switch to web player",new Action(player.WebPlayer)));
                 }else{
                     bool sub=menu=="Subtitles";
                     string key=sub?"sid":"aid";

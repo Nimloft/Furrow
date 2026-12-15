@@ -1,0 +1,119 @@
+(()=>{
+  if(window!==top || window.frControl)return;
+  const css=document.createElement('style');
+  css.textContent='[data-fr-focus]:focus{outline:3px solid var(--foreground,#fff)!important;outline-offset:3px!important;scroll-margin:90px}';
+  // Keep Silo's skip link reachable by Tab without covering the sidebar logo.
+  css.textContent+='a.sr-only[href="#main-content"]:focus{inset-inline-start:50%!important;transform:translateX(-50%);white-space:nowrap}';
+  document.head.append(css);
+  const visible=n=>n.getClientRects().length && !n.matches('a[href="#main-content"].sr-only,:disabled,[aria-disabled=true]') &&
+    !n.closest('[inert],[aria-hidden=true]') && getComputedStyle(n).visibility==='visible';
+  const editable=n=>n?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=submit],[type=button],[type=hidden])') && !n.readOnly;
+  let field;
+  function move(dir){
+    const root=document.querySelector('dialog[open],[role=dialog]:not([aria-hidden=true]),[role=menu]')||document;
+    const nodes=[...root.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=menuitem],[role=option]')].filter(visible);
+    const active=document.activeElement;
+    const step=dir==='left'||dir==='up'?-1:1,vertical=dir==='up'||dir==='down';
+    const focused=nodes.includes(active);
+    const box=active.getBoundingClientRect();
+    let target,score=Infinity;
+    for(const n of nodes){
+      if(n===active || n.contains(active))continue;
+      const r=n.getBoundingClientRect();
+      if(!focused){
+        if(r.bottom>0 && r.top<innerHeight && r.right>0 && r.left<innerWidth){target=n;break}
+        continue;
+      }
+      const x=r.left+r.width/2-box.left-box.width/2,y=r.top+r.height/2-box.top-box.height/2;
+      const ahead=step*(vertical?y:x),side=Math.abs(vertical?x:y);
+      if(ahead<3)continue;
+      const cost=ahead+side*2.6+side*side/(ahead+10);
+      if(cost<score){target=n;score=cost}
+    }
+    if(!target){if(vertical)window.scrollBy(0,step*innerHeight*.65);return}
+    document.querySelector('[data-fr-focus]')?.removeAttribute('data-fr-focus');
+    target.dataset.frFocus='';
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  const next=()=>document.querySelector('button[aria-label="Next episode" i]:not(:disabled)');
+  window.frControl=(action,key)=>{
+    const v=document.querySelector('video');
+    const active=document.activeElement;
+    if(action==='state')return v && v.readyState && Number.isFinite(v.duration) && !v.ended?
+      [v.currentTime,v.duration,+v.paused,+!!next()]:null;
+    if(action==='type'){
+      if(!field?.isConnected || !editable(field))return;
+      field.focus();
+      if(key==='Done'){
+        if(field.form)field.form.requestSubmit();
+        else field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));
+        return;
+      }
+      const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
+      let from=start;
+      if(key==='Backspace' && start===end)from=Math.max(0,start-([...field.value.slice(0,start)].pop()?.length||0));
+      const insert=key==='Backspace'?'':key;
+      const text=field.value.slice(0,from)+insert+field.value.slice(end);
+      if(field.maxLength>=0 && text.length>field.maxLength)return;
+      const proto=field instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto,'value').set.call(field,text);
+      if(field.selectionStart!=null)field.setSelectionRange(from+insert.length,from+insert.length);
+      field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:insert?'insertText':'deleteContentBackward',data:insert}));
+      return;
+    }
+    if(action==='keyboard'||action==='accept'&&editable(active)){
+      if(editable(active)){field=active;return 'keyboard'}
+      return;
+    }
+    if(action==='accept'){
+      if(active===document.body)return move('down');
+      if(active.classList.contains('fr-downloads'))return 'downloads';
+      if(active instanceof HTMLSelectElement){
+        if(active.options.length){active.selectedIndex=(active.selectedIndex+1)%active.options.length;active.dispatchEvent(new Event('change',{bubbles:true}))}
+      }else active.click();
+      return;
+    }
+    if(action==='back'){
+      const dialog=document.querySelector('dialog[open]');
+      if(dialog)return dialog.close();
+      if(editable(active))return active.blur();
+      if(document.fullscreenElement)return void document.exitFullscreen();
+      if(document.querySelector('[role=dialog],[role=menu]'))return void active.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      if(location.pathname!=='/')history.back();
+      return;
+    }
+    if(action==='search'){
+      const input=[...document.querySelectorAll('input[type=search],input[placeholder*="search" i]')].find(visible);
+      if(input){input.focus();field=input;return 'keyboard'}
+      document.querySelector('a[href*="/search"],button[aria-label*="Search" i]')?.click();
+      return;
+    }
+    if(['up','down','left','right'].includes(action))return move(action);
+    if(!v)return;
+    switch(action){
+      case 'pause':v.pause();break;
+      case 'toggle':if(v.paused)v.play().catch(()=>{});else v.pause();break;
+      case 'next':if(next()){next().click();break}
+      case 'forward':case 'rewind':v.currentTime=Math.max(0,Math.min(v.duration||Infinity,v.currentTime+(action==='rewind'?-10:10)));break;
+      case 'louder':case 'quieter':v.volume=Math.max(0,Math.min(1,v.volume+(action==='louder'?.05:-.05)));v.muted=false;break;
+      case 'subs':document.querySelector('button[aria-label^="Subtitles" i]')?.click();break;
+    }
+  };
+  function install(){
+    const nav=document.querySelector('.fr-nav')||document.querySelector('aside nav,.sidebar-inner nav');
+    if(!nav)return;
+    for(const old of document.querySelectorAll('.fr-downloads'))if(old.parentNode!==nav)old.remove();
+    if(nav.querySelector('.fr-downloads'))return;
+    const b=document.createElement('button');b.type='button';b.className='fr-downloads';
+    b.textContent='↓  Downloads';b.title='Downloads (Ctrl+D)';
+    b.onclick=()=>window.open('#furrow-downloads','_blank');
+    if(nav.classList.contains('fr-nav'))nav.insertBefore(b,nav.lastElementChild);
+    else {
+      b.style.cssText='display:flex;padding:10px 14px;margin:6px 12px;border-radius:10px;color:inherit;background:rgba(128,128,128,.12);font:inherit;cursor:pointer';
+      nav.append(b);
+    }
+  }
+  new MutationObserver(install).observe(document.body,{subtree:true,childList:true});
+  install();
+})();

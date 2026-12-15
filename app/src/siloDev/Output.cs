@@ -9,7 +9,7 @@ namespace Furrow.SiloDev
     internal sealed partial class Furrow
     {
         bool passthrough, exclusive, matchRate;
-        bool preferMpv = true;
+        bool preferMpv;
         string layout = "auto";
         readonly string[] layouts = { "auto", "stereo", "5.1", "7.1" };
 
@@ -17,7 +17,7 @@ namespace Furrow.SiloDev
         {
             var output = new ToolStripMenuItem("mpv output");
             menu.Items.Add(output);
-            output.DropDownItems.Add(new ToolStripMenuItem("Prefer mpv on Silo Play", null,
+            output.DropDownItems.Add(new ToolStripMenuItem("Use mpv instead of Silo by default", null,
                 delegate { preferMpv = !preferMpv; ApplyOptions(true); }) { Checked = preferMpv });
             output.DropDownItems.Add(new ToolStripMenuItem("Match fullscreen refresh rate", null,
                 delegate { matchRate = !matchRate; ApplyOptions(true); }) { Checked = matchRate });
@@ -63,7 +63,7 @@ namespace Furrow.SiloDev
                 controls.IsFastForwardEnabled = controls.IsRewindEnabled = true;
                 controls.ButtonPressed += MediaPressed;
                 controls.DisplayUpdater.Type = MediaPlaybackType.Video;
-                controls.DisplayUpdater.VideoProperties.Title = web.CoreWebView2.DocumentTitle;
+                controls.DisplayUpdater.VideoProperties.Title = localMovie!=null?localMovie.title:web.CoreWebView2.DocumentTitle;
                 controls.DisplayUpdater.Update();
                 controls.IsEnabled = true;
                 controls.PlaybackStatus = MediaPlaybackStatus.Playing;
@@ -104,6 +104,7 @@ namespace Furrow.SiloDev
 
         protected override void WndProc(ref Message m)
         {
+            if(TaskbarMessage(m)){m.Result=IntPtr.Zero;return;}
             if (m.Msg == 0x319 && mpv != IntPtr.Zero) {
                 int cmd = (int)((m.LParam.ToInt64() >> 16) & 0xfff);
                 if (cmd == 14) Command("cycle", "pause");

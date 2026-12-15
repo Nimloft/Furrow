@@ -1,0 +1,165 @@
+// Keep the signed-in Silo request context inside the page. Only the fixed
+// same-origin download API is used. Do not hand session headers to the host.
+(()=>{
+  if(window!==top)return;
+  const request=window.fetch.bind(window);
+  let session,scope='',base='',controller,reply,busy=false,reader,tail,job=0;
+  function reset(){
+    controller?.abort();controller=null;
+    session=null;scope='';job++;busy=false;reply=null;tail=null;reader=null;
+  }
+  window.fetch=function(input,init){
+    const url=new URL(input instanceof Request?input.url:input,location.href);
+    if(url.origin===location.origin && url.pathname.includes('/api/v2/')){
+      if(/\/(logout|signout)\/?$/.test(url.pathname))reset();
+      else if((init?.method||input.method||'GET').toUpperCase()==='GET'){
+        const headers=new Headers(init?.headers||input.headers);
+        const profile=headers.get('X-Profile-Id'),device=headers.get('X-Silo-Device-Id');
+        if(profile && device && headers.has('Authorization')){
+          const prefix=url.pathname.split('/api/v2/')[0]+'/api/v2/';
+          const identity=JSON.stringify([location.origin,prefix,profile,device]);
+          if(identity!==scope)reset();
+          scope=identity;base=prefix;session=headers;
+        }
+      }
+    }
+    return request(input,init);
+  };
+  const safe=id=>typeof id==='string' && /^[A-Za-z0-9_:.-]{1,200}$/.test(id) && id!=='.' && id!=='..';
+  function check(ok,reason){if(!ok)throw Error(reason)}
+  async function run(op,args,signal){
+    const owner=scope;
+    check(session && owner===args.scope,'Select a signed-in Silo profile first.');
+    async function api(path,body,method,extra){
+      check(scope===owner,'Profile changed.');
+      const headers=new Headers(session);
+      for(const k of ['Range','If-Range','If-None-Match','If-Modified-Since','Content-Type'])headers.delete(k);
+      if(body)headers.set('Content-Type','application/json');
+      for(const [key,value] of Object.entries(extra||{}))headers.set(key,value);
+      const response=await request(new URL(base+path,location.origin),{
+        headers,method:method||(body?'POST':'GET'),body:body?JSON.stringify(body):undefined,
+        signal,mode:'same-origin',redirect:'error',cache:'no-store'
+      });
+      check(response.ok,'Silo returned '+response.status+'. Check download permissions or refresh your session.');
+      return response;
+    }
+    const data=async(...a)=>(await api(...a)).json();
+    if(op==='sync'){
+      const result=await data('sync/progress',{items:[args.progress]});
+      check(result.items?.[0]?.status==='success','Progress pending');return {};
+    }
+    async function registry(){
+      const items=[];let cursor;
+      for(let page=0;page<100;page++){
+        const list=await data('downloads?limit=100'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+        items.push(...list.items.filter(x=>x.device_id===session.get('X-Silo-Device-Id')));
+        if(!list.page?.has_more)return items;
+        cursor=list.page.next_cursor;check(cursor,'Incomplete download registry.');
+      }
+      throw Error('Download registry too large.');
+    }
+    // WebView serialises large JS numbers with a decimal suffix. Keep byte counts exact for Int64.
+    function clean(row){
+      check(safe(row.id)&&row.device_id===session.get('X-Silo-Device-Id')&&row.revision>0,'Unexpected download receipt.');
+      return {id:row.id,item:row.episode_id||row.content_id,status:row.status,size:String(row.file_size||0),
+        revision:row.revision,file:String(row.media_file_id),quality:row.quality};
+    }
+    if(op==='list')return {rows:(await registry()).map(clean)};
+    if(op==='add'||op==='season'){
+      check(safe(args.item),'Open a movie or episode.');
+      const cap=await data('capabilities/downloads');
+      check(cap.enabled && cap.download_allowed,'Downloads are disabled for this profile.');
+      const detail=await data('watch/'+encodeURIComponent(args.item));
+      if(op==='season'){
+        check(cap.season_download && safe(detail.series_id) && Number.isInteger(detail.season_number),'Season downloads are unavailable for this episode.');
+        const list=await data('catalog/series/'+encodeURIComponent(detail.series_id)+'/seasons/'+detail.season_number+'/episodes');
+        const episodes=[...new Set(list.items.map(row=>row.content_id))];
+        check(!list.page?.has_more && episodes.includes(args.item) && episodes.every(safe),'Could not confirm the whole season.');
+        return {episodes};
+      }
+      const file=String(detail.versions?.[0]?.file_id||'');
+      check(/^[1-9]\d*$/.test(file),'Open a playable movie or a specific episode.');
+      let row=(await registry()).find(x=>String(x.media_file_id)===file);
+      if(!row){
+        const payload={content_id:detail.series_id||detail.content_id,media_file_id:file,quality:'original',expected_revision:0};
+
+        if(detail.series_id)payload.episode_id=detail.content_id;
+        const created=await data('downloads?limit=100',payload);
+        check(created.items?.length===1 && !created.skipped?.length,'Silo did not queue this title.');
+        row=created.items[0];
+      }
+      check(String(row.media_file_id)===file,'Silo returned a different version.');
+      const title=detail.series_title?detail.series_title+' · S'+detail.season_number+' E'+detail.episode_number+' · '+detail.title:detail.title;
+      return {...clean(row),title,seconds:detail.user_data?.position_seconds||0};
+    }
+    check(safe(args.id),'Invalid download.');
+    const path='downloads/'+encodeURIComponent(args.id);
+    if(op==='remove'){await api(path,null,'DELETE');return {}}
+    if(op==='complete'){
+      await api(path,{revision:args.revision,status:'completed',updated_at:new Date().toISOString()},'PATCH');return {};
+    }
+    if(op==='begin'){
+      const row=(await registry()).find(x=>x.id===args.id);
+      check(row && String(row.media_file_id)===args.file,'Download no longer available.');
+      check(['ready','completed','downloading','queued','preparing'].includes(row.status),'This download is '+row.status+'.');
+      if(['queued','preparing'].includes(row.status))return {waiting:true};
+      if(row.status==='ready')await api(path,{revision:row.revision,status:'downloading',updated_at:new Date().toISOString()},'PATCH');
+      const extra=args.start && args.validator?{Range:'bytes='+args.start+'-','If-Range':args.validator}:{};
+      const r=await api(path+'/file',null,'GET',extra);
+      const resume=r.status===206;
+      if(resume){
+        const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get('Content-Range')||'');
+        check(match && +match[1]===args.start && +match[2]+1===+match[3],'Incomplete file range.');
+      }
+      check((resume && r.headers.get('Content-Range')?.startsWith('bytes '+args.start+'-'))||r.status===200,'Unexpected file range.');
+      check(!/html|json|mpegurl/i.test(r.headers.get('Content-Type')||''),'Silo did not return a media file.');
+      tail=null;reader=r.body.getReader();
+      const tag=r.headers.get('ETag');
+      const size=Number(r.headers.get('Content-Length'))||0;
+      return {resume,revision:row.revision,size:String(size?size+(resume?args.start:0):row.file_size||0),
+        validator:tag&&!tag.startsWith('W/')?tag:r.headers.get('Last-Modified')||''};
+    }
+    throw Error('Unknown download action.');
+  }
+  // At most one block is queued. The host pulls it only after flushing the
+  // previous block to disk. No paths or arbitrary URLs are supplied by the page.
+  async function pull(ticket){
+    busy=true;
+    try{
+      const parts=[];let bytes=0,done=false;
+      while(bytes<1024*1024){
+        const block=tail?{value:tail}:await reader.read();
+        if(ticket!==job)return;
+        if(block.done){done=true;break}
+        const piece=block.value.subarray(0,1024*1024-bytes);
+        tail=piece.length<block.value.length?block.value.subarray(piece.length):null;
+        parts.push(piece);bytes+=piece.length;
+      }
+      const encoded=await new Promise((resolve,reject)=>{
+        const f=new FileReader();f.onload=()=>resolve(f.result.split(',')[1]);f.onerror=reject;
+        f.readAsDataURL(new Blob(parts));
+      });
+      if(ticket===job){reply={block:encoded,done};if(done){tail=null;reader=null;}}
+    }catch{if(ticket===job)reply={error:'Transfer interrupted. Resume to retry.'}}
+    finally{if(ticket===job)busy=false}
+  }
+  window.frOffline={
+    scope:()=>scope,
+    cancel(){controller?.abort();tail=null;reader=null;job++;busy=false;reply=null},
+    start(op,args){
+      this.cancel();controller=new AbortController();
+      const ticket=job;busy=true;
+      run(op,args,controller.signal).then(result=>{if(ticket===job)reply=result})
+        .catch(e=>{if(ticket===job)reply={error:e.message||'Download failed'}})
+        .finally(()=>{if(ticket===job)busy=false});
+      return ticket;
+    },
+    read(ticket){
+      if(ticket!==job)return {error:'Session changed. Resume when signed in.'};
+      if(busy)return false;
+      const value=reply;reply=null;
+      if(reader && !value?.done && !value?.error)pull(ticket);
+      return value||false;
+    }
+  };
+})();

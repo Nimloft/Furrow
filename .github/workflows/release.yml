@@ -11,38 +11,18 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21.0.13' # pinned: change only on purpose (see test-restart-spawn.sh)
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Prepare bundled playback dependencies
+      - name: Prepare Windows dependencies
         shell: pwsh
-        run: ./scripts/prepare-windows.ps1
-      - name: Test Windows
+        run: ./scripts/prepare-windows.ps1 -Standalone
+      - name: Test standalone Furrow
+        shell: pwsh
+        run: ./scripts/windows/build-silo-dev.ps1 -Test
+      - name: Build the standalone Windows installer
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          & ./scripts/windows/build-windows.cmd :app:test :player:test :shared:desktopTest --no-daemon --console=plain "-PappVersion=$version"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m unittest discover -s scripts/tests -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build the Windows installer
-        shell: pwsh
-        run: |
-          $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          cmd /d /c "scripts\windows\package-windows.cmd -PappVersion=$version <nul"
-          if ($LASTEXITCODE -ne 0) { Get-Content package-windows.log; exit $LASTEXITCODE }
-          $versionFile = Join-Path $env:RUNNER_TEMP 'furrow-version.txt'
-          $probe = Start-Process ./dist/Furrow/furrow.exe -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $versionFile
-          if ($probe.ExitCode -ne 0) { throw 'Version probe failed' }
-          $reported = (Get-Content $versionFile -Raw).Trim()
-          if ($reported -ne "Furrow $version") { throw "Unexpected build version: $reported" }
-          $check = Start-Process ./dist/Furrow/furrow.exe -ArgumentList '--check' -Wait -PassThru
-          if ($check.ExitCode -ne 0) { throw 'Bundled playback check failed' }
-          foreach ($name in "Furrow-$version-Setup.exe", 'Furrow-Setup.exe') {
-            if (-not (Test-Path "dist/$name")) { throw "Installer missing: dist/$name" }
-          }
+          ./scripts/windows/build-silo-dev.ps1 -Release -Version $version
+          if ((Get-FileHash "dist/Furrow-$version-Setup.exe").Hash -ne (Get-FileHash dist/Furrow-Setup.exe).Hash) { throw 'Installer mismatch' }
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -107,7 +87,7 @@ jobs:
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           $setup = "Furrow-$version-Setup.exe"
-          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --pattern $setup --pattern SHA256SUMS --dir download
+          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --pattern $setup --pattern SHA256SUMS --pattern SHA256SUMS.sig --dir download
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $entry = Get-Content download/SHA256SUMS | Where-Object { $_ -match "  $([regex]::Escape($setup))$" }
           if (-not $entry) { throw "$setup checksum missing" }
@@ -137,11 +117,10 @@ jobs:
             if (-not (Test-Path $exe)) { throw "Not installed: $exe" }
             $check = Start-Process $exe -ArgumentList '--check' -Wait -PassThru
             if ($check.ExitCode -ne 0) { throw 'Installed furrow.exe failed its playback check' }
-            $versionFile = Join-Path $env:RUNNER_TEMP 'installed-furrow-version.txt'
-            $probe = Start-Process $exe -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $versionFile
-            if ($probe.ExitCode -ne 0) { throw 'Installed version probe failed' }
-            $reported = (Get-Content $versionFile -Raw).Trim()
-            if ($reported -ne "Furrow $version") { throw "Unexpected installed version: $reported" }
+            if ((Get-Item $exe).VersionInfo.FileVersion -ne "$version.0") { throw 'Installed version mismatch' }
+            if (Test-Path "$app/runtime") { throw 'Old runtime detected' }
+            $verify = Start-Process $exe -ArgumentList '--verify-update','download' -WorkingDirectory $PWD -Wait -PassThru
+            if ($verify.ExitCode -ne 0) { throw 'Installed Furrow rejected its own signed installer' }
             foreach ($lnk in $shortcuts) { if (-not (Test-Path $lnk)) { throw "Shortcut missing: $lnk" } }
             if (-not (Test-Path $uninstallKey)) { throw 'Uninstall entry missing' }
             $listed = (Get-ItemProperty $uninstallKey).DisplayVersion

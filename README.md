@@ -15,79 +15,31 @@
   <a href="CHANGELOG.md">What's new</a>
 </p>
 
-## Why Furrow
+## What's in Furrow
 
-- **Full quality, no transcoding.** Your files play as they are, through mpv with hardware decoding.
-- **Made for the couch.** Everything works with a remote or arrow keys, Enter and Esc.
-- **Everything you use in Silo.** Libraries, collections, watchlist, ratings, profiles, requests, notifications, subtitles, Up next, Skip Intro and Watch Party.
-- **Watch offline.** Download titles, episodes or whole seasons, where your server allows it.
-- **Updates itself.** New versions are signature-checked and installed with one click.
+- Browse your server’s current Silo interface with a custom Home, three colour themes, Cinema Mode and Tonight’s Pick.
+- Use Silo’s player by default or choose integrated mpv for hardware decoding, HDR and audio passthrough.
+- Download movies, episodes and supported seasons. Reopen Downloads online to sync offline progress.
+- Use a gamepad, Windows media controls and the on-screen keyboard.
 
-## Install
+## Install and update
 
-### Windows
+[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) for Windows 10 or 11 x64 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Run the installer and sign in to your Silo server. The new interface has its own profile. Settings and downloads from 0.9.0 remain on disk and are not imported.
 
-[Download **Furrow-Setup.exe**](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) and run it. Furrow installs in seconds without administrator access and adds itself to the Start menu and desktop. Windows 10 and 11 (x64).
+Furrow checks for updates on startup and downloads them in the background. It verifies the signed checksum list and checks the installer before launching it. Choose **Install and restart** or use **F2 → Check for updates**.
 
-### Fullscreen or a window
+## Quick controls
 
-Furrow is made for fullscreen, and that's the best experience: it's what HDR
-needs, and what the remote-style controls are designed around.
+| Shortcut | Action |
+|---|---|
+| F2 | Furrow tools, player preferences and updates |
+| F3 | Playback Inspector |
+| F4 | On-screen keyboard for a text field |
+| F11 | Toggle fullscreen |
+| Ctrl+D | Downloads |
+| Ctrl+L | Change server |
 
-To use it in a window instead, press **F11** at any time (or **F** while a video plays) to switch
-between fullscreen and a window. To choose how Furrow opens, go to **Settings → Interface → Window**
-and pick **Normal window** or **Fullscreen**.
-
-> **Coming from Silage?** Install Furrow-Setup.exe. On first start Furrow copies your Silage settings and sign-in and moves your downloads across, so you can carry on where you were. Uninstall Silage whenever you like.
-
-## Updates
-
-When a new version is ready, **Update ready** appears in the sidebar, never during playback. Select it to install and restart. You can turn automatic updates off under **Settings → About**.
-
-## Discord status
-
-Furrow can show what you're watching on your Discord profile, with a progress bar, while the
-Discord app is open on the same computer. It's off until you turn it on in
-**Settings → Playback → Discord status**, since your Discord friends can see it. Trailers never
-show. **Cover art on Discord** adds the title's poster; Discord loads it from your server, so it
-needs a server reachable from the internet over HTTPS, and Discord sees your server's address.
-
-## Controls
-
-| Key | Browsing | Playing |
-|---|---|---|
-| Arrows | Move around | Skip 10 s, or move between controls |
-| Enter | Open | Show controls / press the focused control |
-| Space | — | Play / pause |
-| Esc / Backspace | Back; on the home page, Esc asks to quit | Close a menu, then leave the player |
-| I | — | Playback info (C copies it to the clipboard) |
-| D | — | Dolby Vision off / on, to compare it with HDR10 |
-| F11 | Fullscreen / window | Fullscreen / window (F too) |
-| Ctrl + / − / 0 | Interface size | — |
-| Ctrl Q | Quit Furrow | Quit Furrow |
-
-Media keys work too, and on Windows the system's media overlay shows what's playing with its buttons. The taskbar thumbnail has play controls, and the icon shows the position.
-
-On a text box, a controller's A opens an on-screen keyboard.
-
-**Game controllers** work on the pages and in the player, with Xbox and PlayStation pads:
-
-| Button | Browsing | Playing |
-|---|---|---|
-| D-pad / left stick | Move around | Skip 10 s, or move between controls |
-| A / Cross | Open | Press the focused control |
-| B / Circle | Back | Close a menu, then leave the player |
-| X / Square, Menu / Options | — | Play / pause |
-| Y / Triangle | Search | Next subtitle track |
-| Bumpers | — | Skip 10 s |
-| Triggers | — | Volume |
-| View / Create | — | Playback info |
-
-## Help
-
-- **Something not working?** [Open an issue](https://github.com/minimalhandle/Furrow/issues) and attach the logs from the folder shown in **Settings → About**.
-- **Windows details:** [docs/WINDOWS.md](docs/WINDOWS.md)
-- **Building or contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+[Windows guide](docs/WINDOWS.md) · [Build and test](app/src/siloDev/README.md) · [Report an issue](https://github.com/minimalhandle/Furrow/issues)
 
 ## Credits
 

@@ -1,23 +1,17 @@
-## Furrow @VERSION@
+## Furrow @VERSION@ for Windows
 
-Furrow is the new name for the Windows version of Silage, now its own project.
-Everything Silage 0.8.0 did on Windows is here.
+[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/download/v@VERSION@/Furrow-Setup.exe) for Windows 10 or 11 x64. Furrow installs for your Windows account. Windows may display a SmartScreen warning because the EXE has no Authenticode signature.
 
-### Coming from Silage
+### Upgrading from 0.9.0
 
-Install `Furrow-Setup.exe`. On first start Furrow copies your Silage settings,
-sign-in and window layout, and moves your downloads across, so you carry on where
-you were. Silage keeps its settings; uninstall it whenever you like. Silage will not offer Furrow as
-an update, so this one install is by hand.
+Enter your Silo address and sign in once in the new interface. Furrow uses a new profile. Older settings and offline files stay on disk and aren't imported. Download titles again to use them in this version. The app needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-### Windows 10/11 x64
+### What's new
 
-[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/download/v@VERSION@/Furrow-Setup.exe) and run it. It installs per user with no
-administrator access and no wizard, then starts Furrow. No Java or mpv installation
-is needed.
+- Furrow now loads your server's Silo interface and adds a custom home screen, three colour themes, Tonight’s Pick and Cinema Mode.
+- Silo is the default player. Choose mpv from F2 for hardware decoding, HDR, audio passthrough and display controls. F3 opens Playback Inspector.
+- Download movies, episodes and supported seasons with Ctrl+D. Open Downloads after reconnecting to sync offline progress.
+- Use a gamepad, the F4 on-screen keyboard and Windows taskbar controls in the main window. Omega users can compare routes in Playback settings.
+- Furrow checks for updates at launch, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → Check for updates**.
 
-The Windows build is unsigned, so SmartScreen may show a first-run warning.
-See [Windows instructions](https://github.com/minimalhandle/Furrow/blob/v@VERSION@/docs/WINDOWS.md).
-
-Versioned and stable-named downloads contain the same build. The signed `SHA256SUMS`
-covers both.
+[Full changelog](https://github.com/minimalhandle/Furrow/blob/v@VERSION@/CHANGELOG.md)

@@ -28,12 +28,19 @@ jobs:
       - name: Test release signing
         shell: bash
         run: bash scripts/tests/test-sign-release.sh
-      # An installer to try on a real PC (never published): download it from the run's Artifacts.
-      - name: Build a test installer
+
+  standalone:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare Windows dependencies
+        shell: pwsh
+        run: ./scripts/prepare-windows.ps1 -Standalone
+      - name: Test and package standalone Windows app
         shell: pwsh
         run: |
-          cmd /d /c "scripts\windows\package-windows.cmd <nul"
-          if ($LASTEXITCODE -ne 0) { Get-Content package-windows.log -Tail 40; exit $LASTEXITCODE }
+          ./scripts/windows/build-silo-dev.ps1 -Test
+          ./scripts/windows/build-silo-dev.ps1 -Release
       - uses: actions/upload-artifact@v7
         with:
           name: windows-test-installer
