@@ -5,96 +5,89 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
+import kotlin.math.pow
 
 /**
- * Furrow's mark: a field seen in an F.
+ * Furrow's mark: an F built from ploughed rows.
  *
- * A heavy F, leaning slightly forward. Below the middle arm, which is the horizon, the stem is a
- * ploughed field: furrows cut across it and run off toward a vanishing point on the horizon far to
- * the right, closer together and narrower as they recede. The arms stay solid, so the letter reads
- * first and the field second.
+ * Seven furrows run left to right, thin and close at the top (far away) and thicker toward the
+ * bottom (near), each bowing over a gentle crest and ending in a rounded tip. The two top rows run
+ * the full width, making the F's top arm; the fourth reaches part way, making its middle arm; the
+ * rest stop at the stem. The stem's left edge leans in toward the horizon.
  *
- * Drawn in a 1440-unit square. At small sizes the furrows would turn to noise, so [path] leaves
- * them out below [FurrowsMinSize] and the mark is the plain F.
+ * Drawn in a 1440-unit square.
  */
 object FurrowLogo {
+    private const val ROWS = 7
+    private const val RATIO = 0.84f     // each row up is this much thinner than the one below it
+    private const val GAP = 0.42f       // the gap above a row, as a share of its thickness
     private const val TOP = 300f
     private const val BOTTOM = 1140f
-    private const val LEFT = 430f       // the stem's left edge at the baseline
-    private const val LEAN = 70f        // how far the stem leans right from baseline to cap height
-    private const val STEM = 220f       // stem width, measured horizontally
-    private const val ARM = 200f        // thickness of both arms
-    private const val RIGHT = 1060f     // the top arm's end, before the lean
-    private const val MID_END = 940f    // the middle arm's end, before the lean
-    private const val MID_Y = 600f      // the middle arm's top
-    private const val CUT = 60f         // arm ends are cut back on the slant, parallel to the stem
+    private const val LEFT = 400f       // the stem's left edge at the baseline
+    private const val LEAN = 90f        // how far that edge moves right by the top
+    private const val RIGHT = 1080f     // where the full-width rows (the top arm) end
+    private const val MID = 900f        // where the middle arm ends
+    private const val STEM = 250f       // how far the stem's rows reach past the left edge
+    private const val BOW = 30f         // how high a full-width row's crest rises
 
-    /** The vanishing point, far beyond the letter on the horizon: the line under the middle arm. */
-    private val vanishing = Offset(1600f, MID_Y + ARM + 10f)
+    /** Rows (counted from the top) that run the full width: the top arm. */
+    private val topArm = setOf(0, 1)
 
-    /** Below this size (in px, the smaller side) the mark is drawn without its furrows. */
-    const val FurrowsMinSize = 40f
+    /** The row that reaches part way: the middle arm. */
+    private const val MIDDLE_ARM = 3
 
     /** The logo's own bounds within the 1440 square, for centering. */
-    val bounds = Rect(LEFT, TOP, RIGHT + LEAN, BOTTOM)
+    val bounds = Rect(LEFT, TOP, RIGHT, BOTTOM)
 
-    private fun leanAt(y: Float) = LEAN * (BOTTOM - y) / (BOTTOM - TOP)
-    private fun stemLeft(y: Float) = LEFT + leanAt(y)
-
-    private fun letter() = Path().apply {
-        val midBottom = MID_Y + ARM
-        moveTo(stemLeft(BOTTOM), BOTTOM)
-        lineTo(stemLeft(TOP), TOP)
-        lineTo(RIGHT + LEAN, TOP)
-        lineTo(RIGHT + LEAN - CUT, TOP + ARM)
-        lineTo(stemLeft(TOP + ARM) + STEM, TOP + ARM)
-        lineTo(stemLeft(MID_Y) + STEM, MID_Y)
-        lineTo(MID_END + leanAt(MID_Y), MID_Y)
-        lineTo(MID_END + leanAt(MID_Y) - CUT, midBottom)
-        lineTo(stemLeft(midBottom) + STEM, midBottom)
-        lineTo(stemLeft(BOTTOM) + STEM, BOTTOM)
-        close()
-    }
-
-    /**
-     * The furrows, as (centre, width) where each crosses the stem's left edge, from the baseline up.
-     * Measured there, the ridges between them shrink too (90, 70, 55 units), as rows do in perspective.
-     */
-    private val rows = listOf(1030f to 40f, 924.5f to 31f, 842f to 24f)
-
-    /**
-     * Wedges that start left of the letter and narrow to the vanishing point. Every one passes
-     * under the middle arm, so they cut only the stem and the letter's arms stay whole.
-     */
-    private fun furrows(): Path {
-        val startX = LEFT - 150f
-        fun edge(y: Float): Float = vanishing.y + (y - vanishing.y) * (vanishing.x - startX) / (vanishing.x - LEFT)
-        val wedges = Path()
-        rows.forEach { (centre, width) ->
-            wedges.addPath(Path().apply {
-                moveTo(startX, edge(centre - width / 2))
-                lineTo(vanishing.x, vanishing.y)
-                lineTo(startX, edge(centre + width / 2))
-                close()
-            })
+    /** A row's top and bottom, from the top row down. */
+    internal fun rows(): List<Pair<Float, Float>> {
+        // Thickness t at the bottom, t·r above it and so on, each with a gap of GAP·thickness above.
+        var sum = 0f
+        for (k in 0 until ROWS) sum += RATIO.pow(k) * (1 + GAP)
+        sum -= RATIO.pow(ROWS - 1) * GAP
+        val t0 = (BOTTOM - TOP) / sum
+        var y = BOTTOM
+        val out = mutableListOf<Pair<Float, Float>>()
+        for (k in 0 until ROWS) {
+            val t = t0 * RATIO.pow(k)
+            out += (y - t) to y
+            y -= t * (1 + GAP)
         }
-        return wedges
+        return out.reversed()
     }
 
-    private val full by lazy { Path.combine(PathOperation.Difference, letter(), furrows()) }
-    private val plain by lazy { letter() }
+    private fun leftEdge(y: Float) = LEFT + LEAN * (BOTTOM - y) / (BOTTOM - TOP)
 
-    /**
-     * The logo path scaled so its bounds fit [size] (centered, aspect kept). [furrows] defaults
-     * to whether the mark is large enough to show them.
-     */
-    fun path(size: Size, furrows: Boolean = size.minDimension >= FurrowsMinSize): Path {
+    private fun logo(): Path = Path().apply {
+        rows().forEachIndexed { i, (y0, y1) ->
+            val a = leftEdge(y1)
+            val b = leftEdge(y0)
+            val end = when (i) {
+                in topArm -> RIGHT
+                MIDDLE_ARM -> MID
+                else -> a + STEM
+            }
+            val crest = (a + end) / 2
+            val bow = BOW * (end - a) / (RIGHT - LEFT)
+            val cap = (y1 - y0) / 2
+            // Along the top, over the crest, round the tip and back along the bottom.
+            moveTo(b, y0)
+            quadraticTo(crest, y0 - bow * 2, end - cap, y0)
+            arcTo(Rect(Offset(end - cap, y0 + cap), cap), -90f, 180f, false)
+            quadraticTo(crest, y1 - bow * 2, a, y1)
+            close()
+        }
+    }
+
+    private val full by lazy { logo() }
+
+    /** The logo path scaled so its bounds fit [size] (centered, aspect kept). */
+    fun path(size: Size): Path {
         val scale = minOf(size.width / bounds.width, size.height / bounds.height)
         val dx = (size.width - bounds.width * scale) / 2 - bounds.left * scale
         val dy = (size.height - bounds.height * scale) / 2 - bounds.top * scale
         return Path().apply {
-            addPath(if (furrows) full else plain)
+            addPath(full)
             transform(Matrix().apply { translate(dx, dy); scale(scale, scale) })
         }
     }

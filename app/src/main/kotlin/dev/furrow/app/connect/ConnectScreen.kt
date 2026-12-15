@@ -17,8 +17,8 @@ import dev.furrow.app.ui.Wordmark
 import kotlinx.coroutines.launch
 
 @Composable
-fun ConnectScreen(presenter: ConnectPresenter, onConnected: () -> Unit) {
-    var address by remember { mutableStateOf("") }
+fun ConnectScreen(presenter: ConnectPresenter, initialAddress: String = "", onConnected: () -> Unit) {
+    var address by remember { mutableStateOf(initialAddress) }
     var state by remember { mutableStateOf<ConnectState>(ConnectState.Idle) }
     val scope = rememberCoroutineScope()
     val field = remember { FocusRequester() }

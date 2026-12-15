@@ -263,6 +263,15 @@ fun main(args: Array<String>) {
                                 }
                             }
                             val route by nav.route.collectAsState()
+                            // Consume one local shell request only after normal sign-in and profile selection.
+                            var handoff by remember { mutableStateOf(System.getenv("FURROW_SILO_ACTION")) }
+                            LaunchedEffect(route, handoff) {
+                                val action = handoff ?: return@LaunchedEffect
+                                if (route != Route.Home) return@LaunchedEffect
+                                handoff = null
+                                siloDestination(action, System.getenv("FURROW_SILO_SERVER"),
+                                    koin.get<ServerRegistry>().activeEntry.value?.url)?.let { nav.go(it) }
+                            }
                             // The profile's interface settings (badges, spoilers…), loaded once signed in to a profile.
                             val profileUi = remember { koin.get<dev.furrow.app.settings.ProfileUiStore>() }
                             val ui by profileUi.state.collectAsState()
@@ -434,6 +443,7 @@ private fun AppRoutes(koin: Koin, nav: AppNavigator, route: Route) {
                 },
                 save = { url -> auth.setServerUrl(url) },
             ),
+            initialAddress = System.getenv("FURROW_SILO_SERVER").orEmpty(),
             onConnected = { nav.root(Route.SignIn) },
         )
         Route.SignIn -> SignInScreen(

@@ -45,6 +45,14 @@ data class ProfileUi(
     val quickActionsEnabled: Boolean = false,
     val quickActions: QuickActions = QuickActions.Both,
     val presentation: CardPresentation = CardPresentation.DEFAULT,
+    /** Episode counts on the posters of shows the profile hasn't started (settings revision 34). */
+    val unstartedEpisodeCounts: Boolean = false,
+    /** Next Up near the end of an episode; off plays to the end and closes (revision 33). */
+    val nextUpEnabled: Boolean = true,
+    /** Subtitle brightness by dynamic range, 10–100 (revision 32). */
+    val subtitleBrightness: SubtitleBrightness = SubtitleBrightness(),
+    /** The settings this server knows, so a newer one is only offered where it will be kept. */
+    val known: Set<String> = emptySet(),
 ) {
     companion object {
         val KEYS = listOf(
@@ -56,7 +64,15 @@ data class ProfileUi(
             SettingKeys.UI_CARD_QUICK_ACTIONS_ENABLED,
             SettingKeys.UI_CARD_QUICK_ACTIONS,
             SettingKeys.UI_CARD_PRESENTATION,
+            UNSTARTED_EPISODE_COUNTS,
+            NEXT_UP_ENABLED,
+            SUBTITLE_BRIGHTNESS,
         )
+
+        // Newer than Furrow's copy of the settings contract (revision 28); from Silo's manifest.
+        const val UNSTARTED_EPISODE_COUNTS = "ui.card_unstarted_episode_counts"
+        const val NEXT_UP_ENABLED = "playback.next_up_enabled"
+        const val SUBTITLE_BRIGHTNESS = "playback.subtitle_brightness"
 
         private fun JsonElement?.flag(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull
 
@@ -79,10 +95,55 @@ data class ProfileUi(
                 quickActionsEnabled = values[SettingKeys.UI_CARD_QUICK_ACTIONS_ENABLED].flag() ?: false,
                 quickActions = QuickActions.of((values[SettingKeys.UI_CARD_QUICK_ACTIONS] as? JsonPrimitive)?.contentOrNull),
                 presentation = CardPresentation.decodeOrDefault(values[SettingKeys.UI_CARD_PRESENTATION]),
+                unstartedEpisodeCounts = values[UNSTARTED_EPISODE_COUNTS].flag() ?: false,
+                nextUpEnabled = values[NEXT_UP_ENABLED].flag() ?: true,
+                subtitleBrightness = SubtitleBrightness.from(values[SUBTITLE_BRIGHTNESS]),
+                known = values.keys,
             )
         }
 
         fun badgesElement(prefs: CardOverlayPrefs): JsonElement = Json.parseToJsonElement(OverlaySchema.serialize(prefs))
+    }
+}
+
+/**
+ * How bright subtitles are for each kind of video, as a percentage (10–100): white text
+ * that suits SDR glares on an HDR or Dolby Vision picture. Silo stores a sparse object
+ * merged over 100 for each range.
+ */
+data class SubtitleBrightness(val sdr: Int = 100, val hdr: Int = 100, val dolbyVision: Int = 100) {
+    /** The percentage for a video: Dolby Vision first, then HDR, else SDR. */
+    fun forVideo(hdr: Boolean, dolbyVision: Boolean): Int = when {
+        dolbyVision -> this.dolbyVision
+        hdr -> this.hdr
+        else -> sdr
+    }
+
+    fun toJson(): JsonElement = JsonObject(mapOf("sdr" to JsonPrimitive(sdr), "hdr" to JsonPrimitive(hdr), "dolbyVision" to JsonPrimitive(dolbyVision)))
+
+    companion object {
+        val STEPS = listOf(100, 85, 70, 55, 40)
+
+        private fun JsonElement?.percent(): Int? = (this as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt()?.coerceIn(10, 100)
+
+        fun from(raw: JsonElement?): SubtitleBrightness {
+            val o = when (raw) {
+                is JsonObject -> raw
+                is JsonPrimitive -> raw.contentOrNull?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+                else -> null
+            } ?: return SubtitleBrightness()
+            return SubtitleBrightness(o["sdr"].percent() ?: 100, o["hdr"].percent() ?: 100, o["dolbyVision"].percent() ?: 100)
+        }
+
+        /** [rgb] ("#RRGGBB") with each channel scaled to [percent], so the text dims but stays opaque. */
+        fun scale(rgb: String, percent: Int): String {
+            if (percent >= 100 || !Regex("#[0-9A-Fa-f]{6}").matches(rgb)) return rgb
+            val f = percent.coerceIn(10, 100) / 100.0
+            return "#" + (0 until 3).joinToString("") { i ->
+                val c = rgb.substring(1 + i * 2, 3 + i * 2).toInt(16)
+                "%02X".format(kotlin.math.round(c * f).toInt())
+            }
+        }
     }
 }
 

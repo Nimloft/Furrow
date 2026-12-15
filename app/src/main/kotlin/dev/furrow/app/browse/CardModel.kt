@@ -46,6 +46,9 @@ data class CardModel(
     val detail: String? = null,
     /** The caption is a poster's year and kind ("2021 · SERIES"), set in small spaced capitals. */
     val captionIsYearAndKind: Boolean = false,
+    /** A series or season's episodes watched and not yet watched, when the server sent them. */
+    val watchedCount: Int? = null,
+    val unplayedCount: Int? = null,
 )
 
 /** "13 min left", "1h 5m left"; null without a position partway through. */
@@ -70,6 +73,23 @@ fun CardModel.hidesOverview(prefs: org.siloserver.silo.model.settings.EpisodeSpo
 fun isProgressRow(sectionType: String): Boolean =
     sectionType in setOf("continue_watching", "in_progress", "next_up", "up_next")
 
+/** The line over Home's banner: "2018 · IMDb 8.0 · Drama · Action · 2h 5m · TV-MA", leaving out what's unknown. */
+internal fun cardMetaLine(year: Int, imdb: Double?, genres: List<String>, runtime: Int?, rating: String?): String =
+    (listOfNotNull(year.takeIf { it > 0 }?.toString(), imdb?.takeIf { it > 0 }?.let { "IMDb " + String.format(java.util.Locale.ROOT, "%.1f", it) }) +
+        genres.filter { it.isNotBlank() }.take(2) + listOfNotNull(formatRuntime(runtime), rating?.takeIf { it.isNotBlank() })).joinToString(" · ")
+
+/**
+ * The episodes left to show in a poster's corner, as on Silo's other apps: a series or season
+ * the profile has started and not finished; one not started too when [unstarted] is on
+ * (the profile's "Episode counts on unstarted shows"). Null for a watched title or a wide card.
+ */
+fun CardModel.episodesLeft(watched: Boolean, unstarted: Boolean): Int? {
+    if (watched || landscape) return null
+    val left = unplayedCount ?: return null
+    if (left <= 0) return null
+    return left.takeIf { (watchedCount ?: 0) > 0 || unstarted }
+}
+
 /** "2h 35m", "48m". */
 fun formatRuntime(minutes: Int?): String? = minutes?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" }
 
@@ -82,7 +102,7 @@ private fun card(
     posterUrl: String?, posterThumbhash: String?, backdropUrl: String?, backdropThumbhash: String?, logoUrl: String?,
     played: Boolean, landscape: Boolean, inWatchlist: Boolean = false,
     badges: org.siloserver.silo.overlays.OverlayData? = null, favorite: Boolean = false, imageIsStill: Boolean? = null,
-    episodeLabels: String? = null, airDate: String? = null,
+    episodeLabels: String? = null, airDate: String? = null, imdb: Double? = null, genres: List<String> = emptyList(),
 ): CardModel {
     val isEpisode = type == "episode" && seriesTitle != null
     val image = if (landscape) backdropUrl ?: posterUrl else posterUrl
@@ -102,7 +122,7 @@ private fun card(
         backdropThumbhash = backdropThumbhash,
         logoUrl = logoUrl,
         overview = overview,
-        metaLine = listOfNotNull(year.takeIf { it > 0 }?.toString(), formatRuntime(runtime), rating).joinToString(" · "),
+        metaLine = cardMetaLine(year, imdb, genres, runtime, rating),
         openTarget = id,
         kind = type,
         inWatchlist = inWatchlist,
@@ -121,9 +141,9 @@ fun SectionItem.toCard(landscape: Boolean): CardModel = card(
     userState?.played == true, landscape, inWatchlist = userState?.inWatchlist == true,
     badges = org.siloserver.silo.overlays.OverlayDataExtractor.fromSectionItem(this), favorite = userState?.isFavorite == true,
     imageIsStill = org.siloserver.silo.model.settings.EpisodeSpoilers.selectedImageIsStill(this).takeIf { landscape } ?: posterIsEpisodeStill,
-    episodeLabels = episodeLabels, airDate = airDate,
+    episodeLabels = episodeLabels, airDate = airDate, imdb = ratingImdb, genres = genres,
 ).let { c ->
-    c.copy(progressUpdatedAt = progressUpdatedAt, seriesId = seriesId, seasonNumber = seasonNumber, itemSource = itemSource,
+    c.copy(watchedCount = userState?.watchedCount, unplayedCount = userState?.unplayedCount, progressUpdatedAt = progressUpdatedAt, seriesId = seriesId, seasonNumber = seasonNumber, itemSource = itemSource,
         detail = c.detail ?: "Next episode".takeIf { landscape && itemSource == "next_up" })
 }
 
@@ -133,5 +153,5 @@ fun BrowseItem.toCard(): CardModel = boxSetCard?.toCard() ?: card(
     played = userState?.played == true, landscape = false, inWatchlist = userState?.inWatchlist == true,
     badges = org.siloserver.silo.overlays.OverlayDataExtractor.fromBrowseItem(this), favorite = userState?.isFavorite == true,
     imageIsStill = posterIsEpisodeStill,
-    episodeLabels = episodeLabels, airDate = airDate,
-).copy(seriesId = seriesId, seasonNumber = seasonNumber)
+    episodeLabels = episodeLabels, airDate = airDate, imdb = ratingImdb, genres = genres,
+).copy(seriesId = seriesId, seasonNumber = seasonNumber, watchedCount = userState?.watchedCount, unplayedCount = userState?.unplayedCount)

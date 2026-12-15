@@ -1,6 +1,17 @@
 package dev.furrow.app.settings
 
 import androidx.compose.foundation.background
+import dev.furrow.app.input.textEntry
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.border
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,23 +66,67 @@ import org.siloserver.silo.network.TokenManager
 import org.siloserver.silo.repository.AuthRepository
 import org.siloserver.silo.repository.PersonalDataRepository
 
-private enum class Section(val label: String) { Interface("Interface"), HomeScreen("Home screen"), Posters("Posters"), TitlePages("Title pages"), Playback("Playback"), Video("Video"), Subtitles("Subtitles"), Account("Account"), Devices("Devices"), About("About") }
+/** The groups the sections are listed under, as on Silo's other desktop apps. */
+internal enum class SectionGroup(val heading: String) { Playback("Playback"), Appearance("Appearance"), Account("Account"), App("App") }
+
+/** A settings page: its name in the list, the line under its title, and the group it's listed in. */
+internal enum class Section(val label: String, val description: String, val group: SectionGroup, val keywords: String) {
+    Playback("Playback", "What happens before, during and after a video, on this PC.", SectionGroup.Playback,
+        "next episode autoplay up next watched movies watchlist intros recaps credits skip audio language audio output sound device speakers exclusive audio wasapi preferred version discord status cover art"),
+    Video("Video", "Streaming quality, bitrate and HDR for this PC.", SectionGroup.Playback,
+        "streaming quality resolution 4k 1080p maximum bitrate buffering transcode convert hdr dolby vision hardware decoding kwin"),
+    Subtitles("Subtitles", "Which subtitles new videos start with, and how they look.", SectionGroup.Playback,
+        "subtitles captions appearance size background text color position default subtitles forced subtitle language"),
+    Interface("Interface", "How big Furrow is, how it opens, and what the sidebar shows.", SectionGroup.Appearance,
+        "size zoom scale text window fullscreen theme music sidebar libraries order"),
+    HomeScreen("Home screen", "The rows on Home, and their order, for this profile.", SectionGroup.Appearance,
+        "home rows order rename continue watching new episodes first"),
+    Posters("Posters", "How posters look and what's written under them.", SectionGroup.Appearance,
+        "poster size titles under posters captions shortcut buttons badges quality ratings year"),
+    TitlePages("Title pages", "What a title's page shows, and what it keeps hidden.", SectionGroup.Appearance,
+        "spoilers spoiler images spoiler descriptions blur age guidance rating"),
+    Account("Account", "Your profile and the server you're signed in to.", SectionGroup.Account,
+        "profile switch profile manage profiles server switch server sign out"),
+    Devices("Devices", "Everywhere your account is signed in.", SectionGroup.Account,
+        "devices sessions signed in sign out"),
+    About("About", "Furrow's version, updates and licences.", SectionGroup.App,
+        "version updates automatic updates logs server licences"),
+}
+
+/** The sections a settings search finds: every word typed must appear in a section's name, line or settings. */
+internal fun matchingSections(query: String): List<Section> {
+    val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return Section.entries
+    return Section.entries.filter { s -> val text = "${s.label} ${s.description} ${s.keywords}".lowercase(); words.all { it in text } }
+}
 
 /** Settings: sections on the left, the chosen section's rows on the right. */
 @Composable
 fun SettingsScreen(koin: Koin, onSwitchProfile: () -> Unit, onSwitchServer: () -> Unit, onSignedOut: () -> Unit, onManageProfiles: () -> Unit = {}) {
-    var section by remember { mutableStateOf(Section.Interface) }
+    var section by remember { mutableStateOf(Section.Playback) }
+    var query by remember { mutableStateOf("") }
+    val shown = remember(query) { matchingSections(query) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Row(Modifier.fillMaxSize().padding(start = 64.dp, top = 56.dp, end = 64.dp)) {
-        Column(Modifier.width(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Settings", color = Furrow.Text, fontSize = 48.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 28.dp))
-            Section.entries.forEachIndexed { i, s ->
-                SectionEntry(s.label, s == section, if (i == 0) Modifier.focusRequester(first) else Modifier) { section = s }
+        Column(Modifier.width(280.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Settings", color = Furrow.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, bottom = 20.dp))
+            SettingsSearch(query) { query = it; matchingSections(it).firstOrNull()?.let { s -> if (section !in matchingSections(it)) section = s } }
+            if (shown.isEmpty()) Text("No settings match", color = Furrow.Text3, fontSize = 15.sp, modifier = Modifier.padding(start = 16.dp, top = 18.dp))
+            SectionGroup.entries.filter { g -> shown.any { it.group == g } }.forEach { group ->
+                Text(group.heading.uppercase(), color = Furrow.Text3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp,
+                    modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 8.dp))
+                shown.filter { it.group == group }.forEach { s ->
+                    SectionEntry(s.label, s == section, if (s == Section.entries.first()) Modifier.focusRequester(first) else Modifier) { section = s }
+                }
             }
         }
-        Box(Modifier.padding(start = 56.dp, top = 112.dp).weight(1f)) {
-            when (section) {
+        // A hairline between the list and the page, as Furrow's sidebar has.
+        Box(Modifier.padding(horizontal = 40.dp).width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.08f)))
+        Column(Modifier.weight(1f).widthIn(max = 1100.dp)) {
+            Text(section.label, color = Furrow.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text(section.description, color = Furrow.Text3, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+            Box(Modifier.weight(1f)) { when (section) {
                 Section.Interface -> InterfaceSection(koin)
                 Section.HomeScreen -> HomeRowsSection(koin)
                 Section.Posters -> PostersSection(koin)
@@ -82,8 +137,35 @@ fun SettingsScreen(koin: Koin, onSwitchProfile: () -> Unit, onSwitchServer: () -
                 Section.Account -> AccountSection(koin, onSwitchProfile, onManageProfiles, onSwitchServer, onSignedOut)
                 Section.Devices -> DevicesSection(koin)
                 Section.About -> AboutSection(koin)
-            }
+            } }
         }
+    }
+}
+
+/** The box over the section list: typing narrows the list to the sections with matching settings. */
+@Composable
+private fun SettingsSearch(query: String, onChange: (String) -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).clip(shape).background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, if (focused) Furrow.Amber else Color.White.copy(alpha = 0.10f), shape).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Search, null, tint = Furrow.Text3, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text("Search settings", color = Furrow.Text3, fontSize = 15.sp)
+            androidx.compose.foundation.text.BasicTextField(
+                query, onValueChange = onChange, singleLine = true, interactionSource = interaction,
+                textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Furrow.Amber),
+                modifier = Modifier.fillMaxWidth().textEntry(query, onChange, "Search settings"),
+            )
+        }
+        if (query.isNotEmpty()) Icon(Icons.Filled.Close, "Clear", tint = Furrow.Text2,
+            modifier = Modifier.size(20.dp).clip(CircleShape).pointerHoverIcon(PointerIcon.Hand).clickable { onChange("") })
     }
 }
 
@@ -91,19 +173,25 @@ fun SettingsScreen(koin: Koin, onSwitchProfile: () -> Unit, onSwitchServer: () -
 private fun SectionEntry(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val active = interaction.isActive()
+    // Like the sidebar's entries: a soft fill and an amber bar on the page shown; white when pointed at or focused.
     Box(
-        modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(30.dp))
-            .background(if (active) Color.White else if (selected) Color.White.copy(alpha = 0.10f) else Color.Transparent)
-            .hoverable(interaction).clickable(interaction, indication = null, onClick = onClick).padding(horizontal = 26.dp),
+        modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (active) Color.White else if (selected) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart,
-    ) { Text(label, color = if (active) Color.Black else if (selected) Color.White else Furrow.Text2, fontSize = 21.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) }
+    ) {
+        if (selected && !active) Box(Modifier.offset(x = (-12).dp).width(3.dp).height(20.dp).clip(CircleShape).background(Furrow.Amber))
+        Text(label, color = if (active) Color.Black else if (selected) Furrow.Amber else Furrow.Text2, fontSize = 17.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
 }
 
 @Composable
 internal fun Heading(text: String, sub: String? = null) {
-    Text(text, color = Furrow.Text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-    sub?.let { Text(it, color = Furrow.Text2, fontSize = 18.sp, modifier = Modifier.padding(top = 6.dp)) }
-    Spacer(Modifier.height(24.dp))
+    // Each setting starts below a hairline, its name over a muted line saying what it does.
+    Box(Modifier.padding(top = 28.dp, bottom = 22.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+    Text(text, color = Furrow.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+    sub?.let { Text(it, color = Furrow.Text3, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 4.dp).widthIn(max = 820.dp)) }
+    Spacer(Modifier.height(14.dp))
 }
 
 @Composable

@@ -28,25 +28,33 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.furrow.app.ui.Artwork
 import dev.furrow.app.ui.Furrow
 import dev.furrow.app.ui.isActive
 
-/** A pill button: inverts to white on focus/hover; [selected] gets a white outline. */
+/**
+ * A pill button: [selected] is filled amber, the rest a faint outline; it inverts to white on
+ * focus/hover, so the couch focus model still reads.
+ */
 @Composable
 fun Pill(label: String, selected: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val active = interaction.isActive()
+    val shape = RoundedCornerShape(10.dp)
     Box(
-        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp))
-            .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
-            .then(if (selected && !active) Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(24.dp)) else Modifier)
+        Modifier.height(42.dp).clip(shape)
+            .background(if (active) Color.White else if (selected) Furrow.Amber else Color.White.copy(alpha = 0.05f))
+            .then(if (!selected && !active) Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), shape) else Modifier)
             .hoverable(interaction).pointerHoverIcon(PointerIcon.Hand).clickable(interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (active) Color.Black else Furrow.Text, fontSize = 18.sp) }
+    ) {
+        Text(label, color = if (active || selected) Color.Black else Furrow.Text, fontSize = 16.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+    }
 }
 
 /** The focused item's backdrop, faint behind a page. */

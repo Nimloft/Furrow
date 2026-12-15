@@ -15,7 +15,11 @@ import kotlinx.serialization.json.JsonPrimitive
 data class MediaItemUserState(
     val played: Boolean = false,
     @SerialName("is_favorite") val isFavorite: Boolean = false,
-    @SerialName("in_watchlist") val inWatchlist: Boolean = false
+    @SerialName("in_watchlist") val inWatchlist: Boolean = false,
+    /** Episodes the profile has watched; the v2 catalog sends it only for a series or season the profile has not finished. */
+    @SerialName("watched_count") val watchedCount: Int? = null,
+    /** Available episodes the profile has not watched; sent only with [watchedCount]. */
+    @SerialName("unplayed_count") val unplayedCount: Int? = null,
 )
 
 /**

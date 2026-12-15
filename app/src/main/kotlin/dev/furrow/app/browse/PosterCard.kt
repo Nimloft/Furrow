@@ -108,6 +108,12 @@ private fun CardBody(card: CardModel, width: Dp, height: Dp, active: Boolean, in
                     Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.Check, null, tint = Furrow.Amber, modifier = Modifier.size(18.dp)) }
+            } else card.episodesLeft(watched, ui.unstartedEpisodeCounts)?.let { left ->
+                // The episodes still to watch, in the corner where a watched title has its check.
+                Text(left.toString(), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).heightIn(min = 26.dp).widthIn(min = 26.dp)
+                        .clip(RoundedCornerShape(13.dp)).background(Furrow.Amber).padding(horizontal = 7.dp, vertical = 3.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
             if (quick && active) {
                 QuickActionRow(

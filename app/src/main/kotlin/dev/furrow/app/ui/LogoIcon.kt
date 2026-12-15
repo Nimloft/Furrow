@@ -7,11 +7,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.painter.Painter
 
-/** The app icon: the near-black mark on an amber rounded square, so it stands out on a dark taskbar. */
+/** The app icon: the amber mark on a near-black rounded square. */
 object LogoIcon : Painter() {
     /** The tile and the mark on it, shared with the rendered icon files. */
-    val Tile = Furrow.Amber
-    val Mark = Color(0xFF0B0C0F)
+    val Tile = Color(0xFF0B0C0F)
+    val Mark = Furrow.Amber
     const val CornerFraction = 0.22f
     const val InsetFraction = 0.19f
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -318,33 +319,37 @@ private fun DetailContent(
                     // The buttons may be wider than the text column above them: squeezed, a chip's label wrapped letter by letter.
                     Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
+                        // The main things stay in the row, as on Silo's other desktop apps; the rest is under More.
                         if (m.isSeries) {
                             if (next != null) {
                                 val resume = next.userData.resumePosition() != null
                                 PrimaryButton(Icons.Filled.PlayArrow, playEpisodeLabel(resume, next.displayLabel(), next.episodeNumber, startsSeries = next == episodes.firstOrNull() && season == seasons.firstOrNull { !it.isSpecials }?.seasonNumber),
                                     Modifier.focusRequester(playFocus)) { onPlay(next.contentId, false, selected?.fileId) }
+                                if (resume) ToggleChip(Icons.Filled.Replay, "Start ${next.displayLabel()} over", on = false) { onPlay(next.contentId, true, selected?.fileId) }
                             }
                         } else {
                             PrimaryButton(Icons.Filled.PlayArrow, m.playLabel, Modifier.focusRequester(playFocus)) { onPlay(contentId, false, selected?.fileId) }
-                            if (m.canPlayFromStart) ActionButton(Icons.Filled.Replay, "Play from beginning") { onPlay(contentId, true, selected?.fileId) }
+                            if (m.canPlayFromStart) ToggleChip(Icons.Filled.Replay, "Play from beginning", on = false) { onPlay(contentId, true, selected?.fileId) }
                         }
-                        if (watchPartyOffered) (if (m.isSeries) next?.contentId?.let { it to "episode" } else contentId to "movie")?.let { (id, type) ->
-                            ActionButton(dev.furrow.app.watchparty.WatchPartyIcon, "Watch Party") {
-                                onWatchTogether(org.siloserver.silo.viewmodel.WatchPartyItem(id, type, m.title, fileId = selected?.fileId.takeIf { !m.isSeries }))
-                            }
-                        }
-                        if (downloadsOffered) {
-                            val saved = downloadRows.firstOrNull { it.sidecar.record.mediaFileId == selected?.fileId }
-                            val spec = selected?.fileId?.let { file -> if (m.isSeries) next?.let { episodeSpec(contentId, m.title, it, file) } else movieSpec(contentId, file, m.title, item.year) }
-                            if (spec != null) ActionButton(androidx.compose.material.icons.Icons.Outlined.FileDownload, downloadLabel(saved, next)) {
-                                if (saved == null) scope.launch { downloadProblem = downloads.request(spec, downloadQuality()) }
-                            }
-                        }
-                        if (options.size > 1 && selected != null) ActionButton(Icons.Outlined.Layers, "Versions (${options.size})") { picking = true }
-                        shuffle?.let { start -> ActionButton(Icons.Filled.Shuffle, "Shuffle", onClick = start) }
                         ActionButton(Icons.Outlined.Info, "Info") { showingInfo = true }
-                        watchlist.value?.let { on ->
-                            ToggleChip(if (on) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (on) "On your watchlist" else "Add to watchlist", on) { scope.launch { watchlist.toggle() } }
+                        val more = buildList {
+                            watchlist.value?.let { on ->
+                                add(MoreAction(if (on) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (on) "Remove from watchlist" else "Add to watchlist") { scope.launch { watchlist.toggle() } })
+                            }
+                            if (watchPartyOffered) (if (m.isSeries) next?.contentId?.let { it to "episode" } else contentId to "movie")?.let { (id, type) ->
+                                add(MoreAction(dev.furrow.app.watchparty.WatchPartyIcon, "Start a Watch Party") {
+                                    onWatchTogether(org.siloserver.silo.viewmodel.WatchPartyItem(id, type, m.title, fileId = selected?.fileId.takeIf { !m.isSeries }))
+                                })
+                            }
+                            if (downloadsOffered) {
+                                val saved = downloadRows.firstOrNull { it.sidecar.record.mediaFileId == selected?.fileId }
+                                val spec = selected?.fileId?.let { file -> if (m.isSeries) next?.let { episodeSpec(contentId, m.title, it, file) } else movieSpec(contentId, file, m.title, item.year) }
+                                if (spec != null) add(MoreAction(androidx.compose.material.icons.Icons.Outlined.FileDownload, downloadLabel(saved, next)) {
+                                    if (saved == null) scope.launch { downloadProblem = downloads.request(spec, downloadQuality()) }
+                                })
+                            }
+                            if (options.size > 1 && selected != null) add(MoreAction(Icons.Outlined.Layers, "Versions (${options.size})") { picking = true })
+                            shuffle?.let { start -> add(MoreAction(Icons.Filled.Shuffle, "Shuffle", onClick = start)) }
                         }
                         favorite.value?.let { on ->
                             ToggleChip(if (on) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (on) "Favorite" else "Add to favorites", on) { scope.launch { favorite.toggle() } }
@@ -359,6 +364,7 @@ private fun DetailContent(
                             ratingFailed = false
                             scope.launch { if (!actions.setRating(contentId, next)) { rating = before; ratingFailed = true } }
                         }
+                        if (more.isNotEmpty()) MoreMenu(more)
                     }
                     if (options.size == 1 && selected != null) {
                         Text("Available version: ${selected.detail}", color = Furrow.Text3, fontSize = 15.sp)
@@ -619,6 +625,30 @@ private fun ToggleChip(icon: ImageVector, label: String, on: Boolean, onClick: (
         if (active) {
             Spacer(Modifier.width(10.dp))
             Text(label, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 8.dp))
+        }
+    }
+}
+
+/** One entry in the title page's More menu. */
+internal class MoreAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+
+/** The round ⋮ button at the end of the title page's row, with the actions that don't need a button of their own. */
+@Composable
+private fun MoreMenu(actions: List<MoreAction>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ToggleChip(Icons.Filled.MoreVert, "More", on = false) { open = true }
+        androidx.compose.material3.DropdownMenu(open, onDismissRequest = { open = false },
+            containerColor = Color(0xFF16171B), shape = RoundedCornerShape(12.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))) {
+            actions.forEach { a ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(a.label, color = Furrow.Text, fontSize = 16.sp) },
+                    leadingIcon = { Icon(a.icon, null, tint = Furrow.Text2, modifier = Modifier.size(22.dp)) },
+                    onClick = { open = false; a.onClick() },
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                )
+            }
         }
     }
 }
