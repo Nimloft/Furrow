@@ -1,1 +1,18 @@
+# Store and check out text with LF everywhere (the repository already does),
+# whatever core.autocrlf is set to. This stops the "LF will be replaced by CRLF"
+# warnings and keeps mixed line endings out of new edits.
+* text=auto eol=lf
+
+# Windows batch files need CRLF.
 *.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files.
+*.png binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.dll binary
+*.exe binary
+*.zip binary
+*.jar binary
