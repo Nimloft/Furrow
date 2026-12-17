@@ -50,7 +50,8 @@ as Silage's Windows port). It no longer ships. It is kept because:
 - it renders Furrow's branding. `assets/branding/generated/*`,
   `packaging/windows/furrow.ico` and `docs/media/splash.gif` come from
   `ui/FurrowLogo.kt`, `ui/LogoIcon.kt` and `splash/*`;
-- CI still builds and tests it, so the renderers keep working.
+- CI tests it in its own workflow (`kotlin.yml`) whenever Kotlin or Gradle
+  files change, so the renderers keep working.
 
 The standalone build only reads the committed files. It never runs Gradle. To
 change the logo or splash:
