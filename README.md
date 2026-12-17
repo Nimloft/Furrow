@@ -13,6 +13,8 @@ Furrow brings your Silo library to the desktop. Browse from the sofa with a game
 
 Furrow is free and open source. You’ll need access to a Silo server.
 
+![Furrow Home showing a Nocturne preview above Continue Watching and My Watchlist](docs/media/home.png)
+
 ## Get started
 
 1. Install [Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) on Windows 10 or 11 x64. Furrow uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
