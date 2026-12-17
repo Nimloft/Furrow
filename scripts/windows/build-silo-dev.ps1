@@ -125,7 +125,8 @@ Write-Output (Join-Path $target 'Furrow-Silo-Dev.exe')
         # Never let cleanup replace the real result.
         for ($try = 1; ; $try++) {
             try { Remove-Item -LiteralPath $out -Recurse -Force -ErrorAction Stop; break }
-            catch [System.IO.IOException] {
+            catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                if (!(Test-Path -LiteralPath $out)) { break }
                 if ($try -ge 10) { Write-Warning "Could not remove $out. Delete it later."; break }
                 Start-Sleep -Milliseconds 500
             }
