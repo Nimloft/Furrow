@@ -36,18 +36,23 @@ jobs:
       - name: Prepare Windows dependencies
         shell: pwsh
         run: ./scripts/prepare-windows.ps1 -Standalone
-      - name: Test and package standalone Windows app
+      - name: Run Furrow end-to-end tests
+        timeout-minutes: 10
         shell: pwsh
-        run: |
-          ./scripts/windows/build-silo-dev.ps1 -Test
-          ./scripts/windows/build-silo-dev.ps1 -Release
+        run: ./scripts/windows/build-silo-dev.ps1 -Test
+      - name: Preserve end-to-end results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: furrow-end-to-end
+          path: build/reports/tests/furrow/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Package tested standalone Windows app
+        shell: pwsh
+        run: ./scripts/windows/build-silo-dev.ps1 -Release
       - uses: actions/upload-artifact@v7
         with:
           name: windows-test-installer
           path: dist/Furrow-*-Setup.exe
           retention-days: 14
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: windows-test-reports
-          path: '**/build/reports/tests/'

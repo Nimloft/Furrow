@@ -14,17 +14,18 @@ except the **Admin** role. Today that is `minimalhandle` only.
 2. Tag the merged commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
    Push the tag only after the commit is on `main`, so the release describes
    the code users get.
-3. The `release` workflow builds and tests Windows, signs `SHA256SUMS` and
-   checks the signature against the bundled `update-key.pub` (a mismatched key
-   fails here, before anything is public). It publishes the release as
-   not-latest, installs, upgrades and uninstalls it on a Windows runner, and
-   only then the `promote` job marks it **Latest**, which is what the in-app
-   update check follows.
-4. A tag containing `-` (for example `v0.9.0-rc.1`) is a rehearsal: everything
-   runs except `promote`, so users never see it. Delete the release and tag afterwards.
+3. The Windows job runs the standalone end-to-end suite before building the
+   installer. Download the **furrow-end-to-end** artifact for its log. A timeout,
+   failing assertion or missing completion marker blocks the release.
+4. The sign job signs the checksums and verifies the signature with the bundled
+   public key. The install-windows job checks the signed candidate on a clean
+   runner, including upgrade, update verification, uninstall and retained settings.
+5. Only then does the release job download that same candidate, recheck both
+   installer hashes and publish. The promote job marks it **Latest** for the updater.
 
-If a test job fails, nothing reaches users: fix on `main`, delete the release
-and tag, and tag again.
+The standalone build accepts numeric X.Y.Z versions. Use the CI workflow's
+manual run for a rehearsal without publication. If a test fails, inspect its
+log and fix the problem before tagging a new candidate.
 
 ### After promote: smoke check
 

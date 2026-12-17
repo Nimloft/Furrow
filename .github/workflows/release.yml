@@ -4,7 +4,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -14,9 +14,18 @@ jobs:
       - name: Prepare Windows dependencies
         shell: pwsh
         run: ./scripts/prepare-windows.ps1 -Standalone
-      - name: Test standalone Furrow
+      - name: Run Furrow end-to-end tests
+        timeout-minutes: 10
         shell: pwsh
         run: ./scripts/windows/build-silo-dev.ps1 -Test
+      - name: Preserve end-to-end results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: furrow-end-to-end
+          path: build/reports/tests/furrow/
+          if-no-files-found: error
+          retention-days: 14
       - name: Build the standalone Windows installer
         shell: pwsh
         run: |
@@ -38,9 +47,7 @@ jobs:
             package-windows.log
             **/build/reports/tests/
 
-  # Publishes the release without making it "latest": the in-app update check follows
-  # "latest", so nobody gets it until the install test below passes and promote runs.
-  release:
+  sign:
     needs: [windows]
     runs-on: ubuntu-24.04
     steps:
@@ -61,34 +68,27 @@ jobs:
           base64 -d dist/SHA256SUMS.sig > "$sig"
           openssl pkeyutl -verify -pubin -inkey app/src/main/resources/update-key.pub -rawin \
             -in dist/SHA256SUMS -sigfile "$sig"
-      - name: Publish the GitHub release (not as latest)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          sed "s/@VERSION@/$v/g" packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
-          pre=()
-          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
-          # A draft until every asset is attached, so no index ever points at a missing file.
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --latest=false "${pre[@]}" \
-            --title "Furrow $v" --notes-file "$RUNNER_TEMP/notes.md" dist/*
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false "${pre[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-windows
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
 
-  # Installs the published (not yet latest) setup the way a person (or the in-app updater)
-  # does, upgrades over it, then uninstalls it and checks the settings are kept.
   install-windows:
-    needs: release
+    needs: sign
     runs-on: windows-2022
+    timeout-minutes: 20
     steps:
-      - name: Download the published installer and verify its checksum
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-windows
+          path: download
+      - name: Verify the signed candidate before installation
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           $setup = "Furrow-$version-Setup.exe"
-          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --pattern $setup --pattern SHA256SUMS --pattern SHA256SUMS.sig --dir download
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $entry = Get-Content download/SHA256SUMS | Where-Object { $_ -match "  $([regex]::Escape($setup))$" }
           if (-not $entry) { throw "$setup checksum missing" }
           $actual = (Get-FileHash "download/$setup" -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -145,10 +145,39 @@ jobs:
             throw 'A silent uninstall deleted the settings'
           }
 
+  release:
+    needs: install-windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-windows
+          path: dist
+      - name: Check both installer hashes before publication
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Publish the GitHub release (not as latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          sed "s/@VERSION@/$v/g" packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
+          pre=()
+          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+          # A draft until every asset is attached, so no index ever points at a missing file.
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --latest=false "${pre[@]}" \
+            --title "Furrow $v" --notes-file "$RUNNER_TEMP/notes.md" dist/*
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false "${pre[@]}"
+
   # Only once the install test passed: the release becomes "latest", which the in-app
   # update check follows. Prereleases stop before this.
   promote:
-    needs: [install-windows]
+    needs: release
+    permissions:
+      contents: write
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     steps:
