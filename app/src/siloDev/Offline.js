@@ -1,5 +1,5 @@
 // Keep the signed-in Silo request context inside the page. Only the fixed
-// same-origin catalogue, playback, download and spoiler-setting API is used. Do not hand session headers to the host.
+// same-origin catalogue, playback and download API is used. Do not hand session headers to the host.
 (()=>{
   if(window!==top)return;
   const request=window.fetch.bind(window);
@@ -26,7 +26,9 @@
     }
     return request(input,init);
   };
-  const SPOILER_KEYS=['catalog.hide_unwatched_episode_images','catalog.hide_unwatched_episode_overviews'];
+  // Older catalogues omit files. An explicitly empty list is a placeholder.
+  const available=row=>row.is_missing!==true&&row.is_upcoming!==true&&row.is_available!==false&&
+    row.playable!==false&&(!Array.isArray(row.files)||row.files.length>0);
   const safe=id=>typeof id==='string' && /^[A-Za-z0-9_:.-]{1,200}$/.test(id) && id!=='.' && id!=='..';
   function check(ok,reason){if(!ok)throw Error(reason)}
   async function run(op,args,signal){
@@ -42,74 +44,23 @@
         headers,method:method||(body?'POST':'GET'),body:body?JSON.stringify(body):undefined,
         signal,mode:'same-origin',redirect:'error',cache:'no-store'
       });
-      if(op==='streams'&&!response.ok){
-        if(response.status===401||response.status===403)
-          throw Error('Access denied. Select the primary household profile and complete any PIN check in Silo.');
-        if(response.status===404)throw Error('This server does not offer household playback information.');
-        throw Error('Silo could not load streams (HTTP '+response.status+').');
-      }
       check(response.ok,'Silo returned '+response.status+'. Check download permissions or refresh your session.');
       return response;
     }
     const data=async(...a)=>(await api(...a)).json();
-    if(op==='streams'){
-      const list=await data('profiles/household/sessions');
+    if(op==='preview'){
+      check(safe(args.item)&&/^(movie|series)[-:]/i.test(args.item),'Invalid preview.');
+      const detail=await data('catalog/items/'+encodeURIComponent(args.item)+'?backdrop_width=7680&logo_width=1920'),result={};
       check(scope===owner,'Profile changed.');
-      check(Array.isArray(list?.items)&&list.items.every(x=>x&&typeof x.is_paused==='boolean'),
-        'Silo returned an unsupported stream list.');
-      // Keep playback details in memory. Ignore identifiers, network addresses and control fields.
-      return {partial:!!list.page?.has_more,items:list.items.map(x=>({
-        profile:x.profile_name,device:x.device_name||x.client_label||x.client_label_full,app:x.client_name,
-        title:x.media_title,series:x.series_title,season:x.season_number,episode:x.episode_number,
-        paused:x.is_paused,quality:x.source_video_resolution,position:x.position_seconds,duration:x.file_duration
-      }))};
+      for(const k of ['year','runtime','overview','content_rating','logo_url','backdrop_url'])
+        if(detail[k]!=null)result[k]=detail[k];
+      return result;
     }
-    if(op==='spoilers'){
-      // Silo's own per-profile switches blur stills and hide descriptions in every
-      // Silo app. Turn on only what is off, and later turn off only what Furrow turned on.
-      const profile=session.get('X-Profile-Id'),keys=SPOILER_KEYS.filter(k=>args.keys.includes(k));
-      const query=k=>'settings/values/'+encodeURIComponent(k)+'?scope=profile&profile_id='+encodeURIComponent(profile);
-      let current;
-      try{
-        const list=await data('settings/values/effective?'+SPOILER_KEYS.map(k=>'keys='+encodeURIComponent(k)).join('&')+'&profile_id='+encodeURIComponent(profile));
-        current=Object.fromEntries((list.items||[]).filter(x=>SPOILER_KEYS.includes(x.key)).map(x=>[x.key,x.value===true]));
-      }catch{return {supported:false,changed:[]}}
-      if(!SPOILER_KEYS.every(k=>k in current))return {supported:false,changed:[]};
-      const changed=[];
-      for(const k of keys)if(current[k]!==args.on){await api(query(k),{value:args.on},'PUT');changed.push(k)}
-      return {supported:true,changed};
-    }
-    if(op==='studio'){
+    if(op==='playbackTitle'){
       check(safe(args.item),'Invalid title.');
-      const key=encodeURIComponent(args.item);
-      if(!args.series){
-        const detail=await data('watch/'+key),result={};
-        for(const k of ['content_id','title','year','genres','series_id','series_title','season_number','episode_number','intro','credits','cast','actors','directors','locations','filming_locations','trivia','soundtrack','scenes','collection_name'])
-          if(detail[k]!=null)result[k]=detail[k];
-        return result;
-      }
-      async function pages(path){
-        let cursor='',rows=[];
-        for(let page=0;page<100;page++){
-          const list=await data(path+(cursor?'?cursor='+encodeURIComponent(cursor):''));
-          rows.push(...list.items);
-          if(!list.page?.has_more)return rows;
-          cursor=list.page.next_cursor;
-          check(cursor,'Incomplete season.');
-        }
-        throw Error('Too many episodes.');
-      }
-      const root='catalog/series/'+key+'/seasons',rows=[];
-      for(const season of await pages(root)){
-        if(!Number.isInteger(season.season_number))continue;
-        for(const x of await pages(root+'/'+season.season_number+'/episodes')){
-          if(safe(x.content_id))rows.push({content_id:x.content_id,title:x.title,series_id:args.item,
-            season_number:season.season_number,episode_number:x.episode_number,user_state:x.user_data||x.user_state,
-            duration_seconds:x.duration_seconds,runtime:x.runtime,intro:x.intro,credits:x.credits,
-            resolution:x.resolution,video_height:x.video_height||x.height,is_4k:x.is_4k});
-        }
-      }
-      return rows;
+      const x=await data('watch/'+encodeURIComponent(args.item));
+      return {content_id:x.content_id,title:x.title,series_id:x.series_id,series_title:x.series_title,
+        season_number:x.season_number,episode_number:x.episode_number};
     }
     if(op==='sync'){
       const result=await data('sync/progress',{items:[args.progress]});
@@ -136,7 +87,7 @@
       check(safe(args.series)&&Number.isInteger(args.season)&&args.season>=0,'Invalid season.');
       const list=await data('catalog/series/'+encodeURIComponent(args.series)+'/seasons/'+args.season+'/episodes');
       check(scope===owner,'Profile changed.');
-      return list.items.filter(row=>safe(row.content_id)&&row.files?.length).map(row=>({
+      return list.items.filter(row=>available(row)&&safe(row.content_id)&&row.files?.length).map(row=>({
         content_id:row.content_id,episode_number:row.episode_number,season_number:args.season,
         runtime:row.runtime,user_data:row.user_data
       }));
@@ -156,7 +107,7 @@
         const list=await data(root+'/'+number+'/episodes');
         check(!list.page?.has_more,'Incomplete episodes.');
         for(const row of list.items.slice().sort((a,b)=>a.episode_number-b.episode_number)){
-          if(!safe(row.content_id)||number===detail.season_number&&row.episode_number<detail.episode_number)continue;
+          if(!available(row)||!safe(row.content_id)||number===detail.season_number&&row.episode_number<detail.episode_number)continue;
           if(row.user_data?.played===true){watched.push(row.content_id);continue}
           if(episodes.length>=3||!row.files?.length||episodes.includes(row.content_id))continue;
           episodes.push(row.content_id);sizes.push(String(row.files[0].file_size||0));
@@ -173,7 +124,7 @@
       if(op==='season'){
         check(cap.season_download && safe(detail.series_id) && Number.isInteger(detail.season_number),'Season downloads are unavailable for this episode.');
         const list=await data('catalog/series/'+encodeURIComponent(detail.series_id)+'/seasons/'+detail.season_number+'/episodes');
-        const episodes=[...new Set(list.items.map(row=>row.content_id))];
+        const episodes=[...new Set(list.items.filter(available).map(row=>row.content_id))];
         check(!list.page?.has_more && episodes.includes(args.item) && episodes.every(safe),'Could not confirm the whole season.');
         return {episodes};
       }
@@ -248,11 +199,9 @@
   }
   window.frOffline={
     scope:()=>scope,
-    streams:signal=>run('streams',{scope},signal),
-    studio:(item,series=false)=>run('studio',{item,series,scope},AbortSignal.timeout(30000)),
+    preview:(item,signal)=>run('preview',{item,scope},signal),
+    playbackTitle:item=>run('playbackTitle',{item,scope},AbortSignal.timeout(30000)),
     following:(series,season)=>run('following',{series,season,scope},AbortSignal.timeout(8000)),
-    spoilers:(on,keys=SPOILER_KEYS)=>run('spoilers',{on,keys,scope},AbortSignal.timeout(8000)),
-    spoilerKeys:SPOILER_KEYS,
     cancel(){controller?.abort();tail=null;reader=null;job++;busy=false;reply=null},
     start(op,args){
       this.cancel();controller=new AbortController();

@@ -1,6 +1,10 @@
-param([switch]$Test,[switch]$Release,[switch]$Preview,[string]$Version='0.9.2',[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,40}$')][string]$Folder)
+param([switch]$Test,[switch]$Release,[switch]$Preview,[string]$Version='1.0.0',[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,40}$')][string]$Folder)
 if ($Version -notmatch '^\d+\.\d+\.\d+$' -or ($Test -and $Release) -or (($Preview -or $Folder) -and ($Test -or $Release)) -or ($Preview -and $Folder)) { throw 'Invalid build mode or version' }
 $ErrorActionPreference = 'Stop'
+# Both GitHub workflows run this as a separate required step before packaging.
+if (!$Test -and !$env:GITHUB_ACTIONS) {
+    & $PSCommandPath -Test -Version $Version
+}
 $root = Split-Path (Split-Path $PSScriptRoot)
 $cache = Join-Path $root 'build/silo-ui'
 $dist = Join-Path $root 'dist'
@@ -53,18 +57,14 @@ if ($Release) {
 }
 if ($Test) {
     $exe = Join-Path $out "Smoke.exe"
-    $options = @("/target:exe", "/define:SMOKE", "$root\app\src\siloDev\Smoke.cs", "$root\app\src\siloDev\EndToEnd.cs", "/resource:$root\app\src\siloDev\EndToEnd.js,EndToEnd", "/resource:$root\app\src\siloDev\StudioTests.js,StudioTests", "/resource:$root\app\src\siloDev\OmegaTests.js,OmegaTests")
+    $options = @("/target:exe", "/define:SMOKE", "$root\app\src\siloDev\Smoke.cs", "$root\app\src\siloDev\EndToEnd.cs", "/resource:$root\app\src\siloDev\EndToEnd.js,EndToEnd", "/resource:$root\app\src\siloDev\MomentsTests.js,MomentsTests")
 }
 $winmd = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata\10.*\Windows.winmd" | Sort-Object FullName -Descending | Select-Object -First 1
 if (!$winmd) { throw "Windows 10 SDK metadata is required for media controls" }
-& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /reference:System.Net.Http.dll "/reference:$out\BouncyCastle.Cryptography.dll" "/resource:$root\app\src\main\resources\update-key.pub,UpdateKey" /warnaserror "/out:$exe" "/win32icon:$root\packaging\windows\furrow.ico" "/reference:$out\Microsoft.Web.WebView2.Core.dll" "/reference:$out\Microsoft.Web.WebView2.WinForms.dll" "/reference:$($winmd.FullName)" /reference:System.Runtime.dll /reference:System.Runtime.InteropServices.WindowsRuntime.dll /reference:System.Runtime.WindowsRuntime.dll /reference:System.Web.Extensions.dll "/resource:$root\app\src\siloDev\Overlay.js,Overlay" "/resource:$root\app\src\siloDev\Hooks.js,Hooks" "/resource:$root\app\src\siloDev\hooks.json,HookList" "/resource:$root\app\src\siloDev\hookLabels.json,HookLabels" "/resource:$root\app\src\siloDev\Home.js,Home" "/resource:$root\app\src\siloDev\Studio.js,Studio" "/resource:$root\app\src\siloDev\Omega.js,Omega" "/resource:$root\app\src\siloDev\ThemeLab.js,ThemeLab" "/resource:$root\app\src\siloDev\Furrow.css,Skin" "/resource:$root\assets\branding\headland.svg,Logo" "/resource:$root\assets\branding\generated\icon-128.png,Mark" "/resource:$root\app\src\siloDev\Clock.js,Clock" "/resource:$root\docs\media\splash.gif,Splash" "/resource:$root\app\src\siloDev\Controls.js,Controls" "/resource:$root\app\src\siloDev\Offline.js,Offline" @options $metadata "$root\app\src\siloDev\Studio.cs" "$root\app\src\siloDev\Updates.cs" "$root\app\src\siloDev\Taskbar.cs" "$root\app\src\siloDev\Controller.cs" "$root\app\src\siloDev\Downloads.cs" "$root\app\src\siloDev\NativeViews.cs" "$root\app\src\siloDev\Themes.cs" "$root\app\src\siloDev\Hud.cs" "$root\app\src\siloDev\Experience.cs" "$root\app\src\siloDev\Output.cs" "$root\app\src\siloDev\Integration.cs" "$root\app\src\siloDev\Player.cs" "$root\app\src\siloDev\Tools.cs" "$root\app\src\siloDev\Diagnostics.cs" "$root\app\src\siloDev\Furrow.cs"
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /reference:System.Net.Http.dll "/reference:$out\BouncyCastle.Cryptography.dll" "/resource:$root\app\src\main\resources\update-key.pub,UpdateKey" /warnaserror "/out:$exe" "/win32icon:$root\packaging\windows\furrow.ico" "/reference:$out\Microsoft.Web.WebView2.Core.dll" "/reference:$out\Microsoft.Web.WebView2.WinForms.dll" "/reference:$($winmd.FullName)" /reference:System.Runtime.dll /reference:System.Runtime.InteropServices.WindowsRuntime.dll /reference:System.Runtime.WindowsRuntime.dll /reference:System.Web.Extensions.dll "/resource:$root\packaging\release-notes.md,ReleaseNotes" "/resource:$root\app\src\siloDev\Overlay.js,Overlay" "/resource:$root\app\src\siloDev\Hooks.js,Hooks" "/resource:$root\app\src\siloDev\hooks.json,HookList" "/resource:$root\app\src\siloDev\hookLabels.json,HookLabels" "/resource:$root\app\src\siloDev\Home.js,Home" "/resource:$root\app\src\siloDev\Moments.js,Moments" "/resource:$root\app\src\siloDev\Furrow.css,Skin" "/resource:$root\assets\branding\turn.svg,Logo" "/resource:$root\assets\branding\turn-compact.svg,CompactLogo" "/resource:$root\app\src\siloDev\Panels.js,Panels" "/resource:$root\packaging\windows\furrow.ico,TurnIcon" "/resource:$root\app\src\siloDev\Controls.js,Controls" "/resource:$root\app\src\siloDev\Offline.js,Offline" @options $metadata "$root\app\src\siloDev\Cinema.cs" "$root\app\src\siloDev\Updates.cs" "$root\app\src\siloDev\Taskbar.cs" "$root\app\src\siloDev\Controller.cs" "$root\app\src\siloDev\Downloads.cs" "$root\app\src\siloDev\NativeViews.cs" "$root\app\src\siloDev\Themes.cs" "$root\app\src\siloDev\Experience.cs" "$root\app\src\siloDev\Integration.cs" "$root\app\src\siloDev\Player.cs" "$root\app\src\siloDev\Tools.cs" "$root\app\src\siloDev\Diagnostics.cs" "$root\app\src\siloDev\Furrow.cs"
 if ($LASTEXITCODE) { throw 'Furrow Silo dev build failed' }
 
 Remove-Item -LiteralPath $metadata
-Copy-Item "$root/native/fallback/vulkan-1.dll","$root/native/fallback/VulkanRT-License.txt" $out
-foreach ($name in 'libmpv-2.dll','LICENSE-mpv-GPL.txt','Copyright-mpv.txt') {
-    Copy-Item "$root/native/$name" $out
-}
 Copy-Item "$root/LICENSE","$root/NOTICE" $out
 if ($Test) {
     $reports = Join-Path $root 'build/reports/tests/furrow'

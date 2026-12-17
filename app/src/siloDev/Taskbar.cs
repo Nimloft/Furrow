@@ -75,13 +75,13 @@ namespace Furrow.SiloDev
             }catch(COMException){taskbar=null;}catch(InvalidCastException){taskbar=null;}
             barTimer.Tick+=async delegate{
                 if(readingVideo || IsDisposed)return;
-                if(mpv!=IntPtr.Zero){ShowProgress(position,Number("duration"),Number("pause")==1,hasNext);return;}
+                if(localView!=null)return;
                 if(!web.Visible || watchPage==null || web.CoreWebView2==null){ShowProgress(0,0,false,false);return;}
                 readingVideo=true;
                 var page=watchPage;
                 try{
                     var raw=await web.ExecuteScriptAsync("window.frControl?.('state')||null");
-                    if(page!=watchPage || mpv!=IntPtr.Zero || IsDisposed)return;
+                    if(page!=watchPage || IsDisposed)return;
                     var data=new JavaScriptSerializer().Deserialize<double[]>(raw);
                     if(data!=null && data.Length==4)ShowProgress(data[0],data[1],data[2]==1,data[3]==1);
                     else ShowProgress(0,0,false,false);
@@ -103,18 +103,8 @@ namespace Furrow.SiloDev
             return true;
         }
         void PlayerAction(string action){
-            if(mpv==IntPtr.Zero){if(watchPage!=null)WebAction(action);return;}
-            if(action=="surf"){if(localMovie==null)WebAction(action);return;}
-            switch(action){
-                case "replay":ReplayDialogue();break;
-                case "toggle":Command("cycle","pause");break;
-                case "rewind":Command("seek","-10");break;
-                case "next":if(hasNext)NextEpisode();else Command("seek","10");break;
-                case "forward":Command("seek","10");break;
-                case "louder":Command("add","volume","5");break;
-                case "quieter":Command("add","volume","-5");break;
-                case "subs":Command("cycle","sid");break;
-            }
+            if(localView!=null)LocalAction(action);
+            else if(watchPage!=null)WebAction(action);
         }
     }
 }

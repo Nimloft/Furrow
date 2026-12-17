@@ -1,49 +1,67 @@
 <p align="center">
-  <img src="docs/media/splash.gif" alt="Furrow startup animation" width="720">
+  <img src="assets/branding/turn.svg" width="96" height="96" alt="">
 </p>
-
 <h1 align="center">Furrow</h1>
-
+<p align="center">A Windows desktop client for your <a href="https://siloserver.org">Silo</a> media server.</p>
 <p align="center">
-  A fullscreen, couch-friendly desktop app for your <a href="https://siloserver.org">Silo</a> media server.<br>
-  For Windows. Free and open source.
+  <strong><a href="https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new in 1.0.0</a>
+  &nbsp; · &nbsp; <a href="docs/WINDOWS.md">Windows guide</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe"><b>Download for Windows</b></a>
-  &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">What's new</a>
-</p>
+Furrow brings your Silo library to the desktop. Browse from the sofa with a gamepad, find a film that fits the time you have, or take a season offline. Your server provides the library, profiles and streaming player. Furrow adds Windows media controls, viewing tools and downloads in one window.
 
-## What's in Furrow
+Furrow is free and open source. You’ll need access to a Silo server.
 
-- Browse your server’s current Silo interface with a custom Home, four distinct layouts, Cinema Mode and Tonight’s Pick.
-- Use Silo’s player by default or choose integrated mpv for hardware decoding, HDR and audio passthrough.
-- Download movies, episodes and supported seasons. Reopen Downloads online to sync offline progress.
-- Plan with Finish by, watch live-style Furrow Channels and hide upcoming episode spoilers.
-- Press F6 for a 15-second replay with temporary subtitles, or follow a series for Smart Downloads.
-- Use a gamepad, Windows media controls and the on-screen keyboard.
+## Get started
 
-## Install and update
+1. Install [Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) on Windows 10 or 11 x64. Furrow uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+2. Enter your server address, including `https://` or `http://` and any base path. Sign in and choose your profile.
+3. Select a title to start watching. Press **F11** for fullscreen or **F2** for desktop tools.
 
-[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) for Windows 10 or 11 x64 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Run the installer and sign in to your Silo server. The new interface has its own profile. Settings and downloads from 0.9.0 remain on disk and are not imported.
+![Furrow’s Connect to Silo screen with the server address field and on-screen keyboard shortcut](docs/media/connect.png)
 
-Furrow checks for updates on startup and downloads them in the background. It verifies the signed checksum list and checks the installer before launching it. Choose **Install and restart** or use **F2 → Check for updates**.
+## Choose what to watch
 
-## Quick controls
+- **Home** shows a preview when you hover over a card or focus it with the keyboard. Your Silo rows, badges and spoiler preferences carry through.
+- **Plan** helps you choose a film or a run of episodes. Set a deadline with **Finish by**, or use **Tonight’s Pick** to narrow the list.
+- **Furrow Channels** builds a rolling schedule from your Home rows. Join a programme in progress and switch channels with Page Up or Page Down.
+
+## Watch offline
+
+Open a film or episode and press **Ctrl+D**. Save individual titles or supported seasons, pause a transfer or follow a show. **Smart Downloads** keeps up to three unwatched episodes per show within your storage limit.
+
+![Furrow Downloads showing the original-quality download action, Smart Downloads and offline library](docs/media/downloads.png)
+
+Open Downloads again when you’re online to sync progress. Offline files need a container and codecs supported by WebView2. If a file won’t play locally, stream it through Silo.
+
+## Make playback your own
+
+Silo handles audio languages, subtitles, Next Up, Requests and Watch Party where supported. Furrow adds a short dialogue replay, saved moments, episode recaps and a sleep timer. Cinema Automation can enter fullscreen and dim a local WLED light during playback.
+
+![Silo playback settings in Furrow with the desktop settings entry and Omega speed comparison](docs/media/playback.png)
+
+On Omega servers, **Compare speeds** shows latency and live throughput for available routes. You choose whether to switch.
 
 | Shortcut | Action |
-|---|---|
-| F2 | Furrow tools, player preferences and updates |
-| F3 | Playback Inspector |
-| F4 | On-screen keyboard for a text field |
-| F6 | Replay dialogue with subtitles |
-| Page Up / Page Down | Change Furrow channel |
-| F11 | Toggle fullscreen |
-| Ctrl+D | Downloads |
+| --- | --- |
+| Alt+Left | Return to the previous page |
+| F2 | Open Furrow tools or subtitle controls during playback |
+| F4 | Show the on-screen keyboard |
+| F6 | Replay 15 seconds with temporary subtitles when available |
+| B | Save a moment |
+| Ctrl+Shift+S | Set a sleep timer |
+| Ctrl+D | Open Downloads |
 | Ctrl+L | Change server |
+| F11 | Enter or leave fullscreen |
 
-[Windows guide](docs/WINDOWS.md) · [Build and test](app/src/siloDev/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Report an issue](https://github.com/minimalhandle/Furrow/issues)
+## Updates and upgrades
+
+Open **Settings → Furrow** for the installed version, update status and release notes. Furrow checks at startup and downloads updates in the background. It verifies the signed checksums and installer before installation. Choose **Install and restart** when you’re ready.
+
+**Coming from 0.9.0?** Sign in again and download any titles you want offline. The new profile leaves your old settings and media on disk. The standalone profile from 0.9.1 carries over.
+
+[Build and test](app/src/siloDev/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Report an issue](https://github.com/minimalhandle/Furrow/issues)
 
 ## Credits
 

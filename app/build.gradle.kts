@@ -14,7 +14,7 @@ kotlin {
 }
 
 // The release version comes from the tag: ./gradlew ... -PappVersion=0.8.0
-val appVersion = (findProperty("appVersion") as String?) ?: "0.9.0-dev"
+val appVersion = (findProperty("appVersion") as String?) ?: "1.0.0-dev"
 val buildInfoDir = layout.buildDirectory.dir("generated/buildinfo")
 val generateBuildInfo = tasks.register("generateBuildInfo") {
     inputs.property("version", appVersion)

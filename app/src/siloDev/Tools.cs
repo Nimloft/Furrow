@@ -18,21 +18,11 @@ namespace Furrow.SiloDev
         {
             if (!File.Exists(OptionsFile)) return;
             var values = File.ReadAllLines(OptionsFile);
-            customHome = !values.Contains("stock-home");
-            directOnly = values.Contains("direct");
-            adaptive = !values.Contains("fixed-buffer");
             int size;
             if (values.Length > 0 && int.TryParse(values[0], out size) && size >= 70 && size <= 200) zoom = size;
             reduceMotion = values.Contains("motion-off");
             highlight = values.Contains("focus");
             themed = !values.Contains("silo-style");
-            preferMpv = values.Contains("prefer-mpv");
-            matchRate = values.Contains("refresh");
-            exclusive = values.Contains("exclusive");
-            passthrough = values.Contains("receiver");
-            layout = layouts.FirstOrDefault(v => values.Contains(v)) ?? "auto";
-            themeIndex = Array.FindIndex(themes, t => values.Contains("theme-"+t.Name));
-            if(themeIndex<0)themeIndex=0;
         }
 
         // Register the palette before navigation so even the first HTML paint uses it.
@@ -46,16 +36,15 @@ namespace Furrow.SiloDev
             var core=web.CoreWebView2;
             if(core==null)return;
             if(Math.Abs(web.ZoomFactor-zoom/100.0)>.001)web.ZoomFactor=zoom/100.0;
-            string key=Palette.Name+"|"+themed+"|"+customHome+"|"+reduceMotion+"|"+highlight;
+            string key=Palette.Name+"|"+themed+"|"+reduceMotion+"|"+highlight;
             if(key==styleKey)return;
             styleKey=key;
             int revision=++styleRevision;
             string css="";
-            if(themed || customHome){
+            if(themed){
                 string skin=skinSource.Value;
-                css=":root{"+Palette.Variables+"--fr-headland:url("+Resource("Logo",true)+");}"+(themed?skin:skin.Substring(skin.IndexOf("main[data-fr-tone]",StringComparison.Ordinal)));
+                css=":root{"+Palette.Variables+"--fr-turn:url("+Resource("CompactLogo",true)+");}"+skin;
             }
-            if(customHome)css+=":root{--furrow-home:1}";
             if(reduceMotion)css+="*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}";
             if(highlight)css+=":focus-visible{outline:2px solid var(--fr-text,#e3ebf6)!important;outline-offset:3px!important}";
             var script=@"(()=>{
@@ -63,7 +52,6 @@ namespace Furrow.SiloDev
                 const revision="+revision+@";
                 if((window.frRevision||0)>=revision)return;
                 window.frRevision=revision;
-                window.frArt="+(customHome?"true":"false")+@";
                 function apply(){
                     if(window.frRevision!==revision)return;
                     const root=document.documentElement;
@@ -105,7 +93,7 @@ namespace Furrow.SiloDev
             if (save)
             {
                 try {
-                    File.WriteAllLines(OptionsFile, new[] { zoom.ToString(), reduceMotion ? "motion-off" : "", highlight ? "focus" : "", "theme-"+Palette.Name, matchRate ? "refresh" : "", exclusive ? "exclusive" : "", passthrough ? "receiver" : "", layout, preferMpv ? "prefer-mpv" : "web-player", themed ? "" : "silo-style", customHome ? "" : "stock-home", directOnly ? "direct" : "", adaptive ? "" : "fixed-buffer" });
+                    File.WriteAllLines(OptionsFile, new[] { zoom.ToString(), reduceMotion ? "motion-off" : "", highlight ? "focus" : "", themed ? "" : "silo-style" });
                 }
                 catch (IOException) { Text = AppName+" | Could not save appearance"; }
                 catch (UnauthorizedAccessException) { Text = AppName+" | Could not save appearance"; }
@@ -135,14 +123,69 @@ namespace Furrow.SiloDev
             var core=web.CoreWebView2;
             return core==null ? null : ItemFromRoute(server,core.Source);
         }
+        readonly Timer sleepTimer=new Timer { Interval=1000 };
+        DateTime sleepUntil;
+        bool closeAfterSleep;
+        string SleepLabel {
+            get { return !sleepTimer.Enabled ? "Sleep timer" :
+                "Sleep timer   ·   "+Math.Max(1,Math.Ceiling((sleepUntil-DateTime.UtcNow).TotalMinutes))+
+                " min   ·   "+(closeAfterSleep?"Close":"Stop"); }
+        }
+
+        void StartSleep(TimeSpan delay,bool close)
+        {
+            sleepUntil=DateTime.UtcNow.Add(delay);
+            closeAfterSleep=close;
+            sleepTimer.Start();
+        }
+
+        void SleepTick(object sender,EventArgs args)
+        {
+            if(!sleepTimer.Enabled || DateTime.UtcNow<sleepUntil)return;
+            sleepTimer.Stop();
+            if(closeAfterSleep){Close();return;}
+            if(localView!=null){CloseLocal();return;}
+            var core=web.CoreWebView2;
+            if(core==null || !web.Visible)return;
+            core.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(media=>media.pause())");
+            if(watchPage!=null)SleepLanding();
+        }
+
+        void SleepChoices(ToolStripItemCollection items)
+        {
+            if(sleepTimer.Enabled)items.Add("Cancel timer",null,delegate{sleepTimer.Stop();});
+            foreach(bool close in new[]{false,true}){
+                var action=new ToolStripMenuItem(close?"Stop and close Furrow":"Stop playback");
+                foreach(int minutes in new[]{5,10,15,20,30,45,60,90,120,180}){
+                    int duration=minutes;bool exit=close;
+                    action.DropDownItems.Add(minutes+" minutes",null,delegate{StartSleep(TimeSpan.FromMinutes(duration),exit);});
+                }
+                items.Add(action);
+            }
+        }
+
+        void ShowSleep()
+        {
+            var menu=new ContextMenuStrip{Font=Font};
+            menu.Items.Add(SleepLabel).Enabled=false;
+            SleepChoices(menu.Items);
+            StyleMenu(menu);
+            menu.Closed+=delegate{BeginInvoke(new Action(menu.Dispose));};
+            menu.Show(this,Math.Max(0,ClientSize.Width-330),Math.Max(0,ClientSize.Height-260));
+        }
+
         void ShowTools()
         {
             var menu = new ContextMenuStrip { Font = Font };
             menu.Closed += delegate { BeginInvoke(new Action(menu.Dispose)); };
-            menu.Items.Add("Play current title in mpv", null, delegate { PlayInWindow(); }).Enabled = web.Visible;
+            if(web.Visible && localView==null && server!=null && watchPage==null && !PartyRoute(web.CoreWebView2.Source))
+                menu.Items.Add("Silo playback settings",null,delegate{WebAction("playback-settings");});
+            if(watchPage!=null&&localView==null)
+                menu.Items.Add("Silo subtitles and search",null,delegate{WebAction("subtitle-search");});
             if (watchPage != null) menu.Items.Add("What did they say?    F6",null,delegate{PlayerAction("replay");});
-            if (watchPage != null) menu.Items.Add("Playback status    F3", null, delegate { PlaybackStatus(); });
-            OutputMenu(menu);
+            var sleep=new ToolStripMenuItem(SleepLabel);
+            SleepChoices(sleep.DropDownItems);
+            menu.Items.Add(sleep);
             ExperienceMenu(menu);
             menu.Items.Add("Downloads    Ctrl+D",null,delegate{ShowDownloads();});
             menu.Items.Add("On-screen keyboard    F4",null,delegate{if(setup.Visible)OpenKeyboard();else WebAction("keyboard");});
@@ -153,21 +196,17 @@ namespace Furrow.SiloDev
                 scale.DropDownItems.Add(new ToolStripMenuItem(percent + "%", null,
                     delegate { zoom = percent; ApplyOptions(true); }) { Checked = zoom == percent });
             menu.Items.Add(scale);
-            var palette = new ToolStripMenuItem("Theme");
-            for(int i=0;i<themes.Length;i++){
-                int choice=i;
-                palette.DropDownItems.Add(new ToolStripMenuItem(themes[i].Name,null,
-                    delegate{SelectTheme(choice);}){Checked=themed && themeIndex==i});
-            }
-            menu.Items.Add(palette);
+            if(!themed)menu.Items.Add("Restore Noir",null,delegate{themed=true;ApplyOptions(true);});
             menu.Items.Add(new ToolStripMenuItem("Reduce motion", null, delegate { reduceMotion = !reduceMotion; ApplyOptions(true); }) { Checked = reduceMotion });
             menu.Items.Add(new ToolStripMenuItem("Enhanced keyboard focus", null, delegate { highlight = !highlight; ApplyOptions(true); }) { Checked = highlight });
-            menu.Items.Add("Restore Silo appearance", null, delegate { zoom = 100; themed = false; customHome = false; themeIndex = 0; reduceMotion = highlight = false; ApplyOptions(true); });
+            menu.Items.Add("Restore Silo appearance", null, delegate { zoom = 100; themed = false; reduceMotion = highlight = false; ApplyOptions(true); });
             menu.Items.Add(new ToolStripSeparator());
             if (previousRoute != null && Omega(server) && watchPage == null)
                 menu.Items.Add("Return to " + previousRoute.Host, null, delegate { OfferRoute(previousRoute, this); });
             menu.Items.Add("Change server    Ctrl+L", null, delegate { Shortcut(Keys.Control | Keys.L); });
+            menu.Items.Add("Cinema automation",null,delegate{BeginInvoke(new Action(RoutineSettings));});
             menu.Items.Add("Fullscreen    F11", null, delegate { Shortcut(Keys.F11); });
+            menu.Items.Add("Furrow settings",null,delegate{BeginInvoke(new Action(ShowFurrowSettings));});
             if(pendingVersion!=null)
                 menu.Items.Add("Install "+pendingVersion+" and restart",null,delegate{InstallUpdate();});
 #if RELEASE

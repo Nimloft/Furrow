@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -55,7 +57,70 @@ namespace Furrow.SiloDev
             return version!=null && Regex.IsMatch(version,VersionPattern) && new Version(version+".0")>BuildVersion;
         }
         bool checking;
+        string updateStatus="Checks on startup and downloads verified updates automatically. You choose when to restart.";
+        event Action UpdateChanged;
+        void SetUpdateStatus(string text){
+            updateStatus=text;
+            if(UpdateChanged!=null)UpdateChanged();
+        }
+
+        static string ReleaseHighlights(){
+            var lines=Resource("ReleaseNotes",false).Split('\n');
+            return string.Join("\r\n\r\n",lines.SkipWhile(line=>line.Trim()!="### What's new")
+                .Skip(1).TakeWhile(line=>!line.StartsWith("#")).Where(line=>line.StartsWith("- "))
+                .Select(line=>"•  "+line.Substring(2).Trim()));
+        }
+
+        void ShowFurrowSettings(){
+            string version=BuildVersion.ToString(3);
+            using(var heading=new Font("Segoe UI",13,FontStyle.Bold))
+            using(var dialog=new Form{Text="Furrow settings",Icon=Icon,StartPosition=FormStartPosition.CenterParent,
+                ClientSize=new Size(580,574),Font=Font,BackColor=RGB(Palette.Panel),ForeColor=RGB(Palette.Text),
+                FormBorderStyle=FormBorderStyle.None,ShowInTaskbar=false}){
+                var content=DialogContent(dialog);
+                var status=new Label{Left=26,Top=148,Width=524,Height=52,ForeColor=RGB(Palette.Muted)};
+                var action=ShelfButton("Check for updates",delegate{
+                    if(pendingVersion!=null){dialog.Close();InstallUpdate();}
+                    else CheckUpdates(false);
+                },true);
+                action.Location=new Point(26,204);
+                var close=ShelfButton("Close",dialog.Close);
+                close.AutoSize=false;
+                close.Bounds=new Rectangle(412,478,140,38);
+                dialog.CancelButton=close;
+                var notes=new TextBox{Text=ReleaseHighlights(),ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,TabStop=false,
+                    BorderStyle=BorderStyle.None,BackColor=dialog.BackColor,ForeColor=dialog.ForeColor,
+                    AccessibleName="Release notes",Left=28,Top=304,Width=524,Height=156};
+                DarkScroll(notes);
+                content.Controls.AddRange(new Control[]{
+                    new Label{Text="About",Font=heading,Left=26,Top=20,AutoSize=true},
+                    new Label{Text=AppName+" "+version+"   ·   Windows x64\r\nFree, open-source desktop client for Silo.",
+                        Left=26,Top=52,Width=528,Height=52},
+                    new Label{Text="Updater",Font=heading,Left=26,Top=112,AutoSize=true},
+                    status,action,
+                    new Label{Text="What’s new in "+version,Font=heading,Left=26,Top=262,AutoSize=true},
+                    notes,close
+                });
+                Action refresh=delegate{
+                    status.Text=updateStatus;
+                    action.Visible=!checking;
+                    action.Text=pendingVersion==null?"Check for updates":"Install "+pendingVersion+" and restart";
+#if !RELEASE
+                    if(!checking && !checkedRelease)status.Text="Development build. Check the latest release manually. Automatic downloads and installation are disabled.";
+#endif
+                };
+                refresh();
+                dialog.ActiveControl=checking?close:action;
+                UpdateChanged+=refresh;
+                try{dialog.ShowDialog(this);}
+                finally{UpdateChanged-=refresh;}
+            }
+        }
         string pendingVersion,updateFile,updateDigest;
+
+#if !RELEASE
+        bool checkedRelease;
+#endif
         Button updateButton;
         readonly Timer updateNotice=new Timer{Interval=1000};
 
@@ -88,8 +153,12 @@ namespace Furrow.SiloDev
         }
 
         async void CheckUpdates(bool manual){
-            if(checking){if(manual)MessageBox.Show(this,"An update check or download is in progress.",AppName);return;}
+            if(checking){if(manual)DesktopPrompt(this,"An update check or download is in progress.",AppName);return;}
             checking=true;
+#if !RELEASE
+            checkedRelease=true;
+#endif
+            SetUpdateStatus("Checking for updates…");
             try{
                 System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
                 using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(5),MaxResponseContentBufferSize=1024*1024}){
@@ -99,23 +168,30 @@ namespace Furrow.SiloDev
                         throw new InvalidDataException("Invalid GitHub release.");
                     var version=release.tag_name.Substring(1);
                     if(!Regex.IsMatch(version,VersionPattern))throw new InvalidDataException("Invalid version.");
+                    if(!allowInstall){
+                        SetUpdateStatus("Latest release: "+version+". "+(Newer(version)?"A newer release is available.":"No newer release is available.")+" Development builds do not install updates.");
+                        return;
+                    }
                     if(!Newer(version)){
-                        if(manual && !IsDisposed)MessageBox.Show(this,"Furrow "+BuildVersion.ToString(3)+" is up to date.",AppName);
+                        SetUpdateStatus("Furrow "+BuildVersion.ToString(3)+" is up to date. Updates are checked automatically on startup.");
+                        if(manual && !IsDisposed)DesktopPrompt(this,"Furrow "+BuildVersion.ToString(3)+" is up to date.",AppName);
                         return;
                     }
                     var root=AssetRoot+version+"/";
+                    SetUpdateStatus("Downloading and verifying Furrow "+version+"…");
                     var manifest=await client.GetByteArrayAsync(root+"SHA256SUMS");
                     var hash=VerifiedDigest(version,manifest,await client.GetStringAsync(root+"SHA256SUMS.sig"));
                     var path=await Task.Run(()=>FetchUpdate(client,version,hash));
                     if(IsDisposed)return;
                     updateFile=path;updateDigest=hash;pendingVersion=version;
+                    SetUpdateStatus("Furrow "+version+" is verified and ready to install.");
                     if(updateButton==null){
                         updateButton=ShelfButton("",InstallUpdate,true);
                         updateButton.Anchor=AnchorStyles.Right|AnchorStyles.Top;
                         Controls.Add(updateButton);
                         int seconds=0;
                         updateNotice.Tick+=delegate{
-                            bool show=surface==null && watchPage==null && !splash.Visible && pendingVersion!=null;
+                            bool show=localView==null && watchPage==null && !splash.Visible && pendingVersion!=null;
                             updateButton.Visible=show;
                             if(show){
                                 updateButton.BringToFront();
@@ -130,13 +206,19 @@ namespace Furrow.SiloDev
                 }
             }catch(Exception ex){
                 Log("Update check failed: "+ex.Message);
-                if(manual && !IsDisposed)MessageBox.Show(this,"Could not verify or download the update.\n"+ex.Message,AppName);
-            }finally{checking=false;}
+                SetUpdateStatus("Could not check, download or verify the update. Please try again.");
+                if(manual && !IsDisposed)DesktopPrompt(this,"Could not verify or download the update.\n"+ex.Message,AppName);
+            }finally{checking=false;if(UpdateChanged!=null)UpdateChanged();}
         }
 
+#if RELEASE
+        static readonly bool allowInstall=true;
+#else
+        static readonly bool allowInstall=false;
+#endif
         void InstallUpdate(){
-            if(working || surface!=null || watchPage!=null){
-                MessageBox.Show(this,"Finish playback and pause any downloads first, then install from F2.",AppName);return;
+            if(working || localView!=null || watchPage!=null){
+                DesktopPrompt(this,"Finish playback and pause any downloads first, then install from F2.",AppName);return;
             }
             try{
                 // Hold the verified file read-only through process creation.
@@ -151,8 +233,9 @@ namespace Furrow.SiloDev
                 Close();
             }catch(Exception ex){
                 pendingVersion=null;
+                SetUpdateStatus("Installation stopped. Check for updates again.");
                 updateButton.Hide();
-                MessageBox.Show(this,"Update stopped. Check for updates again.\n"+ex.Message,AppName);
+                DesktopPrompt(this,"Update stopped. Check for updates again.\n"+ex.Message,AppName);
             }
         }
     }

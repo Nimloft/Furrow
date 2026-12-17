@@ -8,268 +8,86 @@
     return n;
   };
   const button=(title,run,cls='')=>{
-    const b=el('button',cls,title); b.type='button'; b.onclick=run; return b;
+    const b=el('button',cls,title); b.type='button'; b.onclick=run; return ['Close','Done','Reset layout','Trailers','Exit cinema','Pick for me'].includes(title)?commandIcon(b):b;
   };
-  const read=()=>{try{return JSON.parse(localStorage.getItem('furrow.home.v1'))||{}}catch{return {}}};
-  const prefs=read();
-  const save=()=>{try{localStorage.setItem('furrow.home.v1', JSON.stringify(prefs))}catch{}};
-  let manual=false;
-  let main, dashboard, hero, editor, cards=[], movies=[], library=[], sections=[], slide=0, timer, focusId, picker;
-  const hash=s=>[...s].reduce((a,c)=>Math.imul(31,a)+c.charCodeAt(0)|0,1).toString(36);
+  let editor,pageBar,drawer,timer,library=[],movies=[];
   const rowName=row=>row.querySelector('h2')?.textContent.trim()||'Library';
-  const rowKey=row=>hash(rowName(row));
-  const applyRows=()=>{
-    for (const row of sections) {
-      const key=rowKey(row), index=(prefs.order||[]).indexOf(key);
-      row.classList.add('fr-row');
-      row.classList.toggle('fr-hidden',(prefs.hidden||[]).includes(key));
-      row.style.order=index<0?1000:index;
-      row.parentElement.classList.add('fr-rows');
+  // Keep access tokens, server-side crops and unknown image providers intact.
+  function originalArt(src){
+    if(!src || !/^https?:/i.test(src))return src;
+    let u;
+    try{u=new URL(src)}catch{return src}
+    if(u.username||u.password||[...u.searchParams.keys()].some(k=>!/^(w|h|width|height|q|quality|v)$/i.test(k)))return src;
+    if(u.hostname==='image.tmdb.org')u.pathname=u.pathname.replace(/^\/t\/p\/[wh]\d+\//,'/t/p/original/');
+    else if(u.origin===location.origin&&/\/api\/v\d+\/(images|artwork)\//.test(u.pathname)){
+      for(const key of [...u.searchParams.keys()])if(key!=='v')u.searchParams.delete(key);
     }
-    main.dataset.frDensity=prefs.density||'regular';
-    main.dataset.frTone=document.documentElement.dataset.frTheme||'Press Play';
-    main.dataset.frCards=prefs.cards||'theme';
-  };
-  function syncTheme(){
-    const selected=document.documentElement.dataset.frTheme;
-    if(main)main.dataset.frTone=selected||'Press Play';
-    if(dashboard?.isConnected)updateReel();
-    for(const b of editor?.querySelectorAll('[data-theme-choice]')||[])
-      b.setAttribute('aria-pressed',b.dataset.themeChoice===selected);
+    return u.href;
   }
-  window.addEventListener('furrow-theme',syncTheme);
-  function themePicker(){
-    const group=el('div','fr-choice fr-themes');
-    group.append(el('strong','','Theme'));
-    for(const name of ['Press Play','Cassette','Junction','Panorama']){
-      const b=button('',()=>window.open('#furrow-theme-'+name,'_blank'));
-      b.dataset.themeChoice=name;
-      b.setAttribute('aria-pressed',document.documentElement.dataset.frTheme===name);
-      const mini=el('span','fr-mini');
-      mini.setAttribute('aria-hidden','true');
-      mini.append(el('i',''),el('i',''),el('i',''));
-      b.append(mini,el('span','',name));
-      group.append(b);
+  function loadArtwork(img,c,wide){
+    const m=c.info,source=c.img.currentSrc||c.img.src;
+    const path=wide?m.series_backdrop_url||m.backdrop_url:m.series_poster_url||m.poster_url;
+    let best=source;
+    if(path)try{
+      const u=new URL(path,location.origin);
+      if(!u.username&&!u.password&&(u.protocol==='https:'||u.origin===location.origin))best=u.href;
+    }catch{}
+    const candidates=[...new Set([originalArt(best),best,originalArt(source),source])].filter(Boolean);
+    const next=()=>{
+      if(candidates.length){img.src=candidates.shift();return}
+      img.onerror=null;img.style.visibility='hidden';
+    };
+    img.onerror=next;img.decoding='async';next();
+  }
+  // Upgrade native media cards too. Preserve their original handlers and lazy loading.
+  const upgraded=new WeakMap();
+  // Only smooth heavily reduced landscape stills. Leave poster art, logos,
+  // player frames and the full-size preview alone.
+  const cardSizes=new ResizeObserver(entries=>{
+    for(const {target} of entries)sizeStill(target);
+  });
+  function sizeStill(img){
+    const w=img.clientWidth,h=img.clientHeight;
+    img.toggleAttribute('data-fr-still',w>=120 && w<=600 && h>0 && w/h>1.35 &&
+      img.naturalWidth>=w*1.5 && img.naturalWidth>img.naturalHeight*1.35);
+  }
+  document.addEventListener('load',event=>{
+    const img=event.target;
+    if(img instanceof HTMLImageElement && img.closest('.media-card-longpress,.section-row,.media-card')){
+      cardSizes.observe(img);sizeStill(img);
     }
-    return group;
-  }
-  function previewThemes(){
-    if(!dashboard?.isConnected||!window.frThemeLab)return;
-    const visible=library.filter(c=>!protectedEpisode(c.info));
-    if(!visible.length)return;
-    const destinations=[...drawer?.querySelectorAll('nav a[href]')||[]].map(a=>a.innerText.trim()||a.textContent.trim()).filter(Boolean);
-    window.frThemeLab(visible,cards[slide],destinations);
-  }
-  window.addEventListener('furrow-preview',previewThemes);
-  function edit(){
-    editor.replaceChildren();
-    const heading=el('div','fr-line');
-    heading.append(el('strong','','Customise home'),button('Done',()=>editor.close(),'fr-gold'));
-    editor.append(heading,button('Preview 10 new themes    ›',()=>{editor.close();previewThemes()},'fr-lab-link'));
-    function select(name,key,options) {
-      const group=el('div','fr-choice '+key);
-      group.append(el('strong','',name));
-      for(const [id,text] of options){
-        const b=button(text,()=>{
-          prefs[key]=id;save();applyRows();
-          for(const option of group.querySelectorAll('button')) option.setAttribute('aria-pressed',option===b);
-        },'fr-'+id);
-        b.setAttribute('aria-pressed',(prefs[key]||options[0][0])===id);
-        group.append(b);
-      }
-      return group;
-    }
-    const opts=el('div','fr-line');
-    opts.append(themePicker(),
-      select('Card presentation','cards',[['theme','Theme'],['clean','Clean'],['artwork','Art only']]),
-      select('Card size','density',[['regular','Regular'],['compact','Compact'],['large','Large']]));
-    editor.append(opts,el('strong','fr-label','Home rows'));
-    const rows=sections.slice().sort((a,b)=>Number(a.style.order)-Number(b.style.order));
-    rows.forEach((row,i)=>{
-      const key=rowKey(row), line=el('div','fr-line'), visible=el('input','');
-      visible.type='checkbox';visible.checked=!(prefs.hidden||[]).includes(key);
-      visible.setAttribute('aria-label','Show '+rowName(row));
-      visible.onchange=()=>{
-        prefs.hidden=(prefs.hidden||[]).filter(x=>x!==key);
-        if (!visible.checked) prefs.hidden.push(key);
-        save(); applyRows();refresh();
-      };
-      const swap=d=>{let j=i+d;if(j<0||j>=rows.length)return;
-        [rows[i],rows[j]]=[rows[j],rows[i]];prefs.order=rows.map(rowKey);save();applyRows();edit()};
-      const up=button('↑',()=>swap(-1)), down=button('↓',()=>swap(1));
-      up.disabled=i===0;down.disabled=i===rows.length-1;
-      up.title='Move '+rowName(row)+' up';down.title='Move '+rowName(row)+' down';
-      line.classList.add('fr-sort');
-      line.append(visible,el('span','fr-grow',rowName(row)),up,down);editor.append(line);
-    });
-    const shield=el('input','');shield.type='checkbox';shield.checked=!!prefs.shield;
-    const note=el('small','fr-shield-note','');
-    shield.onchange=()=>{prefs.shield=shield.checked;save();maskEpisodes();refresh();siloSpoilers(shield.checked,note)};
-    const guard=el('label','fr-line','Spoiler Shield · hide future episode details');
-    guard.prepend(shield);editor.append(guard,note);
-    editor.append(button('Reset layout',()=>{const kept=prefs.siloSpoilers;siloSpoilers(false);for(const k of Object.keys(prefs)) delete prefs[k];if(kept)prefs.siloSpoilers=kept;save();maskEpisodes();applyRows();refresh();edit()}));
-  }
-  // Silo can blur stills and hide descriptions itself, in all its apps and on
-  // pages Furrow does not mask. prefs.siloSpoilers lists the switches Furrow turned on.
-  // Calls run in order, so a quick on-off still restores what it changed.
-  let spoilerQueue=Promise.resolve();
-  function siloSpoilers(on,note){
-    if(!window.frOffline)return;
-    spoilerQueue=spoilerQueue.then(async()=>{
-      const off=prefs.siloSpoilers||[];
-      if(!on&&!off.length)return;
-      try{
-        const r=await window.frOffline.spoilers(on,on?undefined:off);
-        if(on)prefs.siloSpoilers=[...new Set([...off,...r.changed])];else delete prefs.siloSpoilers;
-        save();
-        if(note)note.textContent=!r.supported?'This Silo server has no spoiler settings of its own.':
-          on?'Silo also blurs unwatched episode images and descriptions in its own apps.':'Silo’s own spoiler settings are back as they were.';
-      }catch(e){if(note)note.textContent='Silo spoiler settings unchanged: '+e.message}
-    });
-  }
-  // Keep decoded artwork, focus and hover state while Silo fills other rows.
-  function unchanged(previous,item){
-    return previous && previous.link===item.link && previous.play===item.play &&
-      previous.info===item.info && previous.src===(item.img.currentSrc||item.img.src);
-  }
-  function snapshot(item){
-    return {link:item.link,play:item.play,info:item.info,src:item.img.currentSrc||item.img.src};
-  }
-  function showCard(i) {
-    if (!cards.length){dashboard.querySelector('.fr-resume')?.remove();if(!hero.hidden){hero.hidden=true;hero.replaceChildren();hero.feature=null}return}
-    hero.hidden=false;
-    slide=(i+cards.length)%cards.length;
-    const c=cards[slide];focusId=c.id;
-    const info=c.info||{}, title=info.series_title||info.title||c.img.alt;
-    const cinemaMode=main.classList.contains('fr-cinema');
-    if(unchanged(hero.feature,c) && hero.feature.cinema===cinemaMode){
-      const step=hero.querySelector('.fr-step'),count=step.querySelector('span');
-      const value=String(slide+1).padStart(2,'0')+' / '+cards.length;
-      if(count.textContent!==value)count.textContent=value;
-      step.hidden=cards.length<2;
-      updateResume();return;
-    }
-    hero.feature={...snapshot(c),cinema:cinemaMode};
-    const art=el('img','fr-art');
-    const original=c.img.currentSrc||c.img.src;
-    art.decoding="async";
-    art.src=original;art.alt='';
-    const backdrop=info.series_backdrop_url||info.backdrop_url;
-    if(backdrop) {
-      try {
-        const large=new URL(backdrop,location.origin);
-        if(!large.username && !large.password && (large.protocol==='https:' || large.origin===location.origin)){
-          art.onerror=()=>{art.onerror=null;art.src=original};
-          art.src=large.href;
-        }
-      }catch{}
-    }
-    const copy=el('div','fr-copy'),meta=[info.year,info.runtime?info.runtime+' min':'',(info.genres||[]).slice(0,2).join(' · ')].filter(Boolean);
-    const ep=info.episode_number ? 'S'+info.season_number+'  /  E'+info.episode_number+'    '+info.title:'';
-    const eyebrow=info.type==='series'?'SERIES SPOTLIGHT':'FILM SPOTLIGHT';
-    if(!main.classList.contains('fr-cinema'))copy.append(button('★  Tonight’s pick',tonight,'fr-sticker'));
-    copy.append(el('div','fr-kicker',eyebrow),el('div','fr-title',title),el('div','fr-meta',ep||meta.join('   ·   ')));
-    if (info.overview && !ep) copy.append(el('p','',info.overview));
-    const actions=el('div','fr-actions');
-    if(c.play) actions.append(button('▶   Play',()=>c.play.click(),'fr-gold'));
-    actions.append(button('Details',()=>c.link.click(),c.play?'':'fr-gold'));
-    if(main.classList.contains('fr-cinema')) actions.append(button('Trailers',()=>{
-      const path=c.link.pathname;
-      c.link.click();
-      // Wait for the title page to render its trailer control, for up to six seconds.
-      const look=()=>{
-        if(location.pathname!==path)return false;
-        // Skip Furrow's own Trailers button while Home is still mounted.
-        const target=window.frHooks?.all('trailer').find(e=>!e.closest('.fr-dash,.fr-pagebar,.fr-lab'));
-        if(target){target.scrollIntoView({block:'center'});if(target.tagName==='BUTTON')target.click()}
-        return !!target;
-      };
-      // Let the route settle before the first look, then react to each render.
-      if(!window.frHooks)return;
-      let found=false;
-      const attempt=()=>{if(!found&&look()){found=true;stop();clearTimeout(limit)}};
-      const stop=window.frHooks.observe(attempt);
-      const limit=setTimeout(stop,6000);
-      setTimeout(attempt,150);
-    }),button('Exit cinema',cinema));
-    copy.append(actions);
-    const arrows=el('div','fr-step');arrows.addEventListener('click',()=>manual=true,true);
-    arrows.append(button('‹',()=>showCard(slide-1)),el('span','',String(slide+1).padStart(2,'0')+' / '+cards.length),button('›',()=>showCard(slide+1)));
-    arrows.querySelector('button').ariaLabel='Previous feature';
-    arrows.lastChild.ariaLabel='Next feature';
-    arrows.hidden=cards.length<2;
-    const active=hero.querySelector('.fr-step button:focus');
-    hero.replaceChildren(art,copy,arrows);
-    if(active)arrows.querySelector('[aria-label="'+active.ariaLabel+'"]')?.focus({preventScroll:true});
-    updateResume();
-  }
-  function updateResume(){
-    const resume=library.find(x=>x.continuing&&x.play&&!protectedEpisode(x.info))||library.find(x=>x.play&&x.info.position_seconds>0&&!protectedEpisode(x.info));
-    let tile=dashboard.querySelector('.fr-resume');
-    // In Press Play, Continue Watching sits right under this tile. When its first
-    // card is the same title, suggest tonight's film rather than repeating it.
-    const pick=resume&&main.dataset.frTone==='Press Play'&&leadsContinueWatching(resume)?dailyPick():null;
-    const shown=pick||resume;
-    if(!shown){tile?.remove();return}
-    if(!tile){tile=button('',null,'fr-resume');dashboard.querySelector('.fr-finish').after(tile)}
-    if(tile.kind===(pick?'pick':'resume')&&unchanged(tile.feature,shown))return;
-    tile.feature=snapshot(shown);tile.kind=pick?'pick':'resume';
-    const image=el('img','');image.src=shown.img.currentSrc||shown.img.src;image.alt='';
-    const m=shown.info;
-    if(pick){
-      tile.onclick=()=>pick.link.click();
-      tile.replaceChildren(el('span','','TONIGHT’S PICK   ↗'),image,el('strong','',m.title||pick.img.alt),
-        el('small','',[m.runtime?m.runtime+' min':'',(m.genres||[])[0]].filter(Boolean).join(' · ')||'Open details'));
+  },true);
+  function upgrade(img){
+    if(!img.matches('main img,.media-card img,[href*="/item/"] img')||img.closest('.fr-editor,.fr-marquee'))return;
+    if(img.complete && img.closest('.media-card-longpress,.section-row,.media-card'))cardSizes.observe(img);
+    const src=img.src;
+    if(img.srcset){
+      const widths=[...img.srcset.matchAll(/\s(\d+)w\s*(?:,|$)/g)].map(m=>Number(m[1]));
+      if(widths.length)img.sizes=Math.min(Math.max(...widths),Math.ceil((img.clientWidth||innerWidth)*1.5))+'px';
       return;
     }
-    tile.onclick=()=>resume.play.click();
-    tile.replaceChildren(el('span','','JUMP BACK IN   ↗'),image,el('strong','',m.series_title||m.title||resume.img.alt),
-      el('small','',remaining(m)>0?Math.ceil(remaining(m)/60)+' min left':'Resume playback'));
+    if(upgraded.get(img)===src)return;
+    upgraded.set(img,src);
+    const best=originalArt(src);
+    if(best===src)return;
+    // Keep a decoded high-resolution source when a server's default
+    // artwork endpoint would silently return a smaller thumbnail.
+    if(img.clientWidth && img.naturalWidth>=img.clientWidth*devicePixelRatio*1.5&&!/[?&](quality|q)=/i.test(src))return;
+    const previousWidth=img.naturalWidth;
+    upgraded.set(img,best);
+    const finish=e=>{
+      img.removeEventListener('load',finish);img.removeEventListener('error',finish);
+      if((e.type==='error'||img.naturalWidth<previousWidth)&&img.src===best){upgraded.set(img,src);img.src=src}
+    };
+    img.addEventListener('error',finish);img.addEventListener('load',finish);img.src=best;
   }
-  function leadsContinueWatching(item){
-    const row=sections.find(r=>!r.classList.contains('fr-hidden')&&/^continue watching\b/i.test(rowName(r)));
-    const lead=row?.querySelector('a[href^="/item/"]');
-    return !!lead&&item.ids.includes(decodeURIComponent(lead.pathname.split('/').pop()));
-  }
-  // The same unwatched film all evening, changing each day.
-  function dailyPick(){
-    const pool=movies.filter(c=>c.fresh&&!protectedEpisode(c.info)&&c.link.isConnected);
-    if(!pool.length)return null;
-    const day=new Date().toDateString();
-    return pool[Math.abs(parseInt(hash(day+pool.length),36))%pool.length];
-  }
-  function cinema(){
-    if(!cards.length)return;
-    main.classList.toggle('fr-cinema');
-    showCard(slide);
-    if (main.classList.contains('fr-cinema')) {
-      hero.querySelector('button')?.focus();
-      if (!document.fullscreenElement) {
-        const target=hero;
-        // A quick exit can arrive before the fullscreen request resolves.
-        target.requestFullscreen().then(()=>{
-          if(document.fullscreenElement===target && (target!==hero || !main?.classList.contains('fr-cinema')))
-            return document.exitFullscreen();
-        }).catch(()=>{});
-      }
-    } else if(document.fullscreenElement===hero)document.exitFullscreen().catch(()=>{});
-  }
-  document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&main?.classList.contains('fr-cinema')){main.classList.remove('fr-cinema');showCard(slide)}});
-  document.addEventListener('keydown',e=>{
-    if (!main?.classList.contains('fr-cinema'))return;
-    manual=true;
-    if(e.key==='Escape')cinema();
-    if (e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();showCard(slide+(e.key==='ArrowLeft'?-1:1))}
-  });
   const remaining=m=>Math.max(0,Math.ceil((m.duration_seconds||m.user_data?.duration_seconds||m.runtime*60||0)-
     (m.position_seconds||m.user_state?.position_seconds||m.user_data?.position_seconds||0)));
   const episode=m=>m.episode_number!=null||m.type==='episode';
   const watched=m=>!!(m.user_state?.played||m.user_data?.played);
-  const protectedEpisode=m=>prefs.shield&&episode(m)&&!watched(m)&&!m.previous_played;
-  const nameOf=m=>episode(m)?[m.series_title,'S'+m.season_number+' E'+m.episode_number,protectedEpisode(m)?'':m.title].filter(Boolean).join(' · '):m.title;
+  const nameOf=m=>episode(m)?[m.series_title,'S'+m.season_number+' E'+m.episode_number].filter(Boolean).join(' · '):m.title;
   const clock=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});
   function panel(title){
-    picker=true;
     editor.refreshMovies=null;
     const heading=el('div','fr-line');
     heading.append(el('strong','',title),button('Close',()=>editor.close()));
@@ -361,7 +179,7 @@
       groups.get(name).push({id:c.id,seconds:Math.max(1,Math.round(c.info.duration_seconds||c.info.runtime*60)),title:nameOf(c.info)});
     }
     for(const c of playable().sort((a,b)=>a.id.localeCompare(b.id))){
-      if(!(c.info.duration_seconds>=1||c.info.runtime>0)||protectedEpisode(c.info))continue;
+      if(!(c.info.duration_seconds>=1||c.info.runtime>0))continue;
       add('All titles',c);
       add(episode(c.info)?'Series':'Movies',c);
       for(const genre of new Set(c.info.genres||[]))add(genre,c);
@@ -410,6 +228,7 @@
     },15000);
   }
   function tuned(){
+    if(window.frHooks?.party())return;
     try{
       const state=JSON.parse(sessionStorage.getItem(stationKey));
       if(!state)return;
@@ -468,13 +287,16 @@
     ]){
       const b=button('',run,'fr-plan-option '+cls);
       b.append(el('strong','',title),el('small','',text));
-      hub.append(b);
+      hub.append(withIcon(b,cls==='fr-plan-pick'?'shuffle':cls==='fr-plan-finish'?'clock':'episodes'));
+    }
+    for(const [name,title,icon] of [['My Moments','Saved moments','bookmark'],['Previously On','Episode recap','refresh']]){
+      const b=button(title,()=>{editor.close();window.frMoments.open(name)});
+      hub.append(withIcon(b,icon));
     }
     editor.append(hub);
     hub.querySelector('button').focus({preventScroll:true});
   }
   function tonight(){
-    picker=true;
     editor.replaceChildren();
     const mood=el('select',''),limit=el('select',''),genre=el('select',''),unwatched=el('input','');
     unwatched.type='checkbox';unwatched.checked=true;
@@ -513,7 +335,7 @@
       results.replaceChildren();
       for(const c of list){
         const m=c.info,b=button('',()=>open(c),'fr-result'),art=el('img','');
-        art.alt='';art.loading='lazy';art.src=c.img.currentSrc||c.img.src;
+        art.alt='';art.loading='lazy';loadArtwork(art,c,false);
         const details=el('span','');
         details.append(el('strong','',m.title||c.img.alt),el('small','',[m.year,m.runtime?m.runtime+' min':'',(m.genres||[])[0]].filter(Boolean).join(' · ')));
         b.append(art,details);results.append(b);
@@ -529,27 +351,36 @@
     if(!editor.open)editor.showModal();
     editor.scrollTop=0;
   }
+  // Reuse link references across metadata batches. The observer invalidates
+  // only the shelf whose cards or destinations have changed.
+  const rowLinks=new WeakMap();
+  function linksFor(row){
+    let links=rowLinks.get(row);
+    if(!links){
+      links=Array.from(row.querySelectorAll('a[href^="/item/"]'),link=>{
+        const img=link.querySelector('img');
+        const play=link.closest('.media-card-longpress')?.querySelector('a[href^="/watch/"]');
+        const item=decodeURIComponent(link.pathname.split('/').pop());
+        return {link,img,play,item,playId:play?decodeURIComponent(play.pathname.split('/').pop()):null};
+      });
+      rowLinks.set(row,links);
+    }
+    return links;
+  }
   function refresh(){
-    if(!dashboard?.isConnected)return;
-    const previous=sections.map(rowKey).join(',');
-    sections=[...main.querySelectorAll('section.section-row')].filter(row=>row.querySelector('h2')?.textContent.trim());
-    applyRows();
-    if(editor.open&&!picker&&previous!==sections.map(rowKey).join(','))edit();
+    const sections=document.querySelectorAll('main section.section-row');
     // Check the whole row, even when hidden. A series may also appear
     // under its own ID in Watchlist and an episode ID in Continue Watching.
     const found=new Map(),blocked=new Set();
     for(const row of sections){
       const continuing=/^continue watching\b/i.test(rowName(row));
-      for(const link of row.querySelectorAll('a[href^="/item/"]')){
-        const img=link.querySelector('img');
-        const play=link.closest('.media-card-longpress')?.querySelector('a[href^="/watch/"]');
-        const item=decodeURIComponent(link.pathname.split('/').pop());
-        const id=play?decodeURIComponent(play.pathname.split('/').pop()):metadata.get(item)?.play_content_id||item;
+      for(const {link,img,play,item,playId} of linksFor(row)){
+        const id=playId||metadata.get(item)?.play_content_id||item;
         const info=metadata.get(id)||metadata.get(item);
         const ids=[item,id,info?.series_id,info?.content_id,info?.play_content_id].filter(Boolean);
         if(continuing||info?.position_seconds>0||info?.user_state?.played||info?.user_state?.watched_count>0)
           for(const key of ids)blocked.add(key);
-        if(!info||!img||!(img.currentSrc||img.src)||row.classList.contains('fr-hidden'))continue;
+        if(!info||!img||!(img.currentSrc||img.src))continue;
         if(!found.has(item)||continuing)found.set(item,{id,link,play,img,info,ids,continuing});
       }
     }
@@ -557,267 +388,326 @@
     library=all;
     for(const c of all)c.fresh=c.info.user_state?.played===false && !c.info.user_state.not_interested &&
       !c.ids.some(id=>blocked.has(id));
-    cards=all.filter(c=>c.fresh&&!protectedEpisode(c.info));
     movies=all.filter(c=>c.info.type?.toLowerCase()==='movie');
-    if(picker && editor.open)editor.refreshMovies?.();
-    updateReel();
-    dashboard.querySelector('.fr-nav>button:nth-of-type(3)').disabled=!cards.length;
-    showCard(manual?Math.max(0,cards.findIndex(c=>c.id===focusId)):0);
+    if(editor?.open)editor.refreshMovies?.();
   }
-  function updateReel(){
-    const reel=dashboard.querySelector('.fr-reel');
-    const queue=[];
-    if(main.dataset.frTone==='Panorama'){
-      for(const c of library){
-        if(c.continuing&&!protectedEpisode(c.info))queue.push(c);
-        if(queue.length===4)break;
-      }
-      queue.push(...cards.slice(0,4-queue.length));
+  function addSpeedTest(){
+    if(!drawer||!window.frCompareSpeeds||drawer.querySelector('.fr-compare'))return;
+    const source=drawer.querySelector('a[href*="/search"],a[href*="source=query"],button[aria-label*="Search" i]')||
+      drawer.querySelector('nav a[href]:not(.sidebar-logo),[data-sidebar=menu-button]:not(.sidebar-logo)');
+    if(!source)return;
+    const entry=button('',()=>window.frCompareSpeeds());
+    entry.title=entry.ariaLabel='Compare speeds';
+    entry.className=source?.className||'';
+    entry.classList.add('fr-compare');
+    for(const key of ['slot','sidebar','size','variant'])if(source?.dataset[key])entry.dataset[key]=source.dataset[key];
+    entry.dataset.active='false';
+    entry.append(el('span',source.querySelector('.sidebar-fade')?'sidebar-fade':'','Compare speeds'));
+    withIcon(entry,'speed');
+    const item=source?.closest('li,[data-sidebar=menu-item]');
+    if(item){
+      const li=el(item.localName,item.className);
+      li.dataset.frEntry='';
+      if(item.dataset.sidebar)li.dataset.sidebar=item.dataset.sidebar;
+      li.append(entry);item.after(li);
+    }else source.after(entry);
+  }
+  const glyph={
+    grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    episodes:'M3 5h18v14H3zM10 9l5 3-5 3z',
+    people:'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20v-2q0-4 7-4t7 4v2M17 5q5 3 0 6m2 4q3 1 3 5',
+    speed:'M3 18a10 10 0 1 1 18 0M12 14l5-6M5 12h1M12 5v1M18 12h1',
+    route:'M6 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6ZM18 22a3 3 0 1 1 0-6 3 3 0 0 1 0 6ZM6 8v6q0 5 6 5h3M9 5h9v7m-3-3 3 3 3-3',
+    activity:'M2 12h5l3-9 4 18 3-9h5',
+    check:'M4 12l5 5L20 6',
+    close:'M6 6l12 12M6 18 18 6',
+    refresh:'M20 11a8 8 0 1 0-2 7M20 4v7h-7',
+    plus:'M4 12h16M12 4v16',
+    minus:'M4 12h16',
+    settings:'M3 7h5m4 0h9M3 17h10m4 0h4M8 4v6h4V4zM13 14v6h4v-6z',
+    shuffle:'M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c5 0 7-12 12-12h3m-3-3 3 3-3 3',
+    stop:'M5 5h14v14H5z',
+    clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 6v6l4 2',
+    menu:'M3 5h18M3 12h12M3 19h18',
+    bookmark:'M6 3h12v18l-6-4-6 4z',
+    search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+    download:'M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
+    play:'M7 4v16l13-8z',details:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 11v5m0-9v.5'
+  };
+  function withIcon(b,key){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+    svg.classList.add('fr-icon');svg.setAttribute('width','16');svg.setAttribute('height','16');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    path.setAttribute('d',glyph[key]||key);svg.append(path);b.prepend(svg);
+    return b;
+  }
+  window.frWithIcon=withIcon;
+  const commandIcons={
+    'Close':'close','Done':'check','Reset layout':'refresh','Trailers':'episodes','Exit cinema':'close',
+    'Pick for me':'shuffle','Stop automatic playback':'stop','Shuffle':'shuffle','Delete':'minus',
+    'Load episodes':'episodes','Save playlist':'check','Toggle season':'check','Create timeline':'plus',
+    'Add title':'plus','Remove':'minus','Revisit':'refresh','Save timer':'clock','Configure cinema':'settings',
+    'Play':'play','Details':'details','Episodes':'episodes'
+  };
+  function commandIcon(b){
+    if(!b.textContent||b.querySelector('svg'))return b;
+    const icon=commandIcons[b.textContent]||(/^(Replay|Continue franchise) ·/.test(b.textContent)?'play':null);
+    return typeof icon==='string'?withIcon(b,icon):b;
+  }
+  window.frCommandIcon=commandIcon;
+  // Silage's marquee follows the active Silo card. No copied shelves,
+  // playback links. Fetch missing details only after selection settles.
+  const previews=new Map();
+  let previewTimer,previewRequest;
+  function cancelPreview(){
+    clearTimeout(previewTimer);
+    previewRequest?.abort();
+  }
+  function requestPreview(id){
+    cancelPreview();
+    if(!window.frOffline?.preview||!/^(movie|series)[-:]/i.test(id)||previews.has(id))return;
+    previewTimer=setTimeout(async()=>{
+      const request=previewRequest=new AbortController();
+      const timeout=setTimeout(()=>request.abort(),6000);
+      try{
+        const extra=await frOffline.preview(id,request.signal);
+        if(request.signal.aborted||shown?.id!==id)return;
+        if(previews.size>=64)previews.delete(previews.keys().next().value);
+        previews.set(id,extra);
+        shown=null;showSelection();
+      }catch{}finally{clearTimeout(timeout)}
+    },220);
+  }
+  const cardLink='section.section-row a[href*="/item/"]';
+  let stage,rail,marquee,selected,shown,settle;
+  function clearSelection(){
+    clearTimeout(settle);cancelPreview();
+    selected?.removeAttribute('data-fr-selected');
+    selected=shown=null;
+    marquee?.replaceChildren();
+  }
+  function showSelection(){
+    if(!stage?.contains(selected))return;
+    let id;
+    try{id=decodeURIComponent(selected.pathname.split('/').filter(Boolean).pop())}catch{return}
+    const row=metadata.get(id);
+    if(shown?.row===row&&shown?.id===id&&shown.link===selected)return;
+    const item=previews.has(id)?{...row,...previews.get(id)}:row;
+    const ep=item?episode(item):/^episode[-:]/i.test(id);
+    const title=(ep?item?.series_title:item?.title)||selected.querySelector('img')?.alt||selected.ariaLabel||selected.textContent.trim();
+    if(!title)return;
+    shown={id,row,link:selected};
+    if(!ep&&(!item?.overview||!item?.backdrop_url))requestPreview(id);
+    const copy=el('div','fr-marquee-copy'),name=el('strong','fr-marquee-name',title);
+    const art=el('div','fr-scene');
+    function picture(path,cls,parent){
+      if(!path)return;
+      let u;
+      try{u=new URL(path,location.href)}catch{return}
+      if(u.username||u.password||!(u.protocol==='https:'||u.origin===location.origin))return;
+      const img=el('img',cls);
+      img.alt='';img.decoding='async';img.draggable=false;
+      img.onload=()=>{img.classList.add('fr-ready');if(cls==='fr-title-art')name.hidden=true;else if(img.naturalWidth<innerWidth*.65||img.naturalHeight>img.naturalWidth)img.classList.add('fr-small')};
+      img.onerror=()=>{if(img.src!==u.href)img.src=u.href;else img.remove()};
+      parent.append(img);img.src=originalArt(u.href);
     }
-    while(reel.children.length>queue.length)reel.lastChild.remove();
-    for(const [index,item] of queue.entries()){
-      const old=reel.children[index];
-      if(unchanged(old?.feature,item))continue;
-      const preview=button('',()=>(item.play||item.link).click(),'fr-preview');
-      preview.title=(item.play?'Play ':'Details for ')+(item.info.series_title||item.info.title||item.img.alt);
-      preview.setAttribute('aria-label',preview.title);
-      const img=el('img','');
-      img.alt='';img.src=item.img.currentSrc||item.img.src;
-      preview.feature=snapshot(item);
-      preview.append(img);
-      if(old)old.replaceWith(preview);else reel.append(preview);
+    // An episode still or synopsis can disclose a spoiler. Only use series
+    // artwork for episodes and keep the server's own card masking intact.
+    const backdrop=ep?item?.series_backdrop_url||item?.series_poster_url:
+      item&&!item.backdrop_is_episode_still&&item.backdrop_url;
+    const poster=selected.querySelector('img')||selected.closest('.media-card-longpress')?.querySelector('img');
+    const fallback=!ep&&!item?.poster_is_episode_still&&(item?.poster_url||
+      (/^(movie|series)[-:]/i.test(id)&&(poster?.currentSrc||poster?.src)));
+    picture(backdrop||fallback,'fr-backdrop-art',art);
+    copy.append(name);
+    picture(item?.logo_url,'fr-title-art',copy);
+    const minutes=item?.runtime||Math.round(item?.duration_seconds/60);
+    const length=minutes>0?[minutes>=60&&Math.floor(minutes/60)+'h',minutes%60&&minutes%60+'m'].filter(Boolean).join(' '):'';
+    const meta=[ep&&item?.season_number!=null&&'S'+item.season_number+' E'+item.episode_number,
+      item?.year||'',length,item?.content_rating].filter(Boolean).join('  ·  ');
+    if(meta)copy.append(el('div','fr-marquee-meta',meta));
+    if(item?.overview&&!ep&&!item.backdrop_is_episode_still)copy.append(el('p','',item.overview));
+    marquee.replaceChildren(art,copy);
+  }
+  function selectCard(link,first=false){
+    if(!stage?.contains(link)||selected===link)return;
+    selected?.removeAttribute('data-fr-selected');
+    selected=link;selected.dataset.frSelected='';
+    clearTimeout(settle);cancelPreview();
+    if(first)showSelection();else settle=setTimeout(showSelection,150);
+  }
+  function syncHome(page){
+    if(stage!==page){
+      clearSelection();marquee?.remove();stage?.removeAttribute('data-fr-home');
+      stage=page;marquee=null;
+    }
+    if(stage){
+      stage.dataset.frHome='';
+      if(!marquee?.isConnected){
+        marquee=el('div','fr-marquee');marquee.setAttribute('aria-hidden','true');
+        pageBar.after(marquee);shown=null;
+      }
+      if(!stage.contains(selected))selectCard(stage.querySelector(cardLink),true);
+      else if(shown?.link===selected||!shown)showSelection();
+    }
+    const next=pageBar&&drawer?.querySelector('nav a svg,[data-sidebar=menu-button]:not(.fr-compare) svg')?drawer:null;
+    if(rail!==next){
+      rail?.removeAttribute('data-fr-rail');rail=next;
+      if(rail)rail.dataset.frRail='';
     }
   }
-  let hasMasks=false;
-  function maskEpisodes(){
-    if(!prefs.shield&&!hasMasks)return;
-    hasMasks=!!prefs.shield;
-    const marked=new Set(document.querySelectorAll('[data-fr-masked]'));
-    if(prefs.shield&&window.frArt!==false){
-      for(const link of document.querySelectorAll('main a:is([href^="/item/"],[href^="/watch/"]),main [data-episode-id]')){
-        const id=link.dataset.episodeId||decodeURIComponent(link.pathname?.split('/').pop()||'');
-        const m=metadata.get(id);
-        if(!(m&&episode(m)?protectedEpisode(m):/^episode[:-]/.test(id)))continue;
-        const card=link.closest('.media-card-longpress,.media-card,li[data-episode],[data-episode-id],.episode-card,article,li')||link;
-        if(!card.querySelector('img')&&!card.textContent.trim())continue;
-        card.dataset.frMasked=m?.episode_number!=null?'S'+m.season_number+' · E'+m.episode_number:'Episode';
-        marked.delete(card);
-      }
-      if(location.pathname.startsWith('/item/')){
-        const m=metadata.get(decodeURIComponent(location.pathname.slice(6)));
-        if(m?protectedEpisode(m):/^\/item\/episode(?::|-|%3A)/i.test(location.pathname))for(const node of document.querySelectorAll('main h1,main [data-slot=overview],main .overview,main [class*="backdrop"],main h1 ~ p')){
-          node.dataset.frMasked='Episode details hidden';marked.delete(node);
-        }
-      }
+  for(const event of ['pointerover','focusin'])document.addEventListener(event,e=>{
+    if(!stage||e.pointerType==='touch')return;
+    const card=e.target.closest?.('.media-card-longpress,.media-card,.embla__slide');
+    const link=e.target.closest?.(cardLink)||card?.querySelector(cardLink);
+    if(link)selectCard(link);
+  });
+  window.addEventListener('furrow-profile-leaving',()=>{clearSelection();metadata.clear();previews.clear()});
+  function tools(page){
+    drawer=document.querySelector('aside:has(.sidebar-logo),.sidebar-inner,[data-sidebar=sidebar]');
+    addSpeedTest();
+    if(pageBar?.isConnected&&pageBar.parentElement===page)return;
+    pageBar?.remove();editor?.remove();
+    pageBar=editor=null;
+    if(!page)return;
+    const home=location.pathname==='/';
+    pageBar=el('nav','fr-pagebar fr-nav');
+    pageBar.ariaLabel='Desktop tools';
+    if(home){
+      editor=el('dialog','fr-editor');
+      editor.ariaLabel='Plan tonight';
+      editor.onclose=e=>{e.target.refreshMovies=null};
+      pageBar.append(withIcon(button('Plan',()=>{refresh();plan()},'fr-plan-open'),'clock'));
+      document.body.append(editor);
     }
-    for(const node of marked)delete node.dataset.frMasked;
+    if(!home)pageBar.append(withIcon(button('Moments',()=>window.frMoments.open('My Moments'),'fr-moments'),'bookmark'));
+    pageBar.append(withIcon(button('Downloads',()=>window.open('#furrow-downloads','_blank'),'fr-downloads'),'download'));
+    for(const b of pageBar.querySelectorAll('button'))b.title=b.ariaLabel=b.textContent;
+    page.prepend(pageBar);
   }
-  // Leave server navigation mounted. Its actions, custom libraries, profile menu
-  // and dynamically added links keep their own Silo handlers.
-  let shell,drawer,opener,backdrop,pageBar;
-  function closeMenu(restore=true){
-    if(!drawer?.hasAttribute('data-fr-open'))return;
-    drawer.removeAttribute('data-fr-open');
-    backdrop.hidden=true;
-    opener?.setAttribute('aria-expanded','false');
-    if(restore)opener?.focus({preventScroll:true});
+  window.addEventListener('furrow-theme',schedule);
+  window.addEventListener('furrow-omega',addSpeedTest);
+  // menus, router links, playback state and its own artwork visibility rules.
+  const detailNodes=new Map();
+  let jumps;
+  function clearDetail(){
+    for(const [node] of detailNodes)node.removeAttribute('data-fr-detail');
+    detailNodes.clear();jumps?.remove();jumps=null;
   }
-  function openMenu(trigger){
-    if(!drawer)return;
-    if(drawer.hasAttribute('data-fr-open'))return closeMenu();
-    window.frOmega?.menu(drawer,()=>closeMenu());
-    opener=trigger;
-    trigger.setAttribute('aria-expanded','true');
-    drawer.dataset.frOpen='';
-    backdrop.hidden=false;
-    const first=drawer.querySelector('a[aria-current=page],a[href],button:not(:disabled)');
-    first?.focus({preventScroll:true});
-  }
-  function resetShell(){
-    closeMenu(false);
-    drawer?.querySelector('.fo-menu')?.remove();
-    backdrop?.remove();pageBar?.remove();
-    document.querySelectorAll('.fr-brand').forEach(n=>n.remove());
-    document.querySelectorAll('[data-fr-drawer],[data-fr-stage],[data-fr-shell],[data-fr-spacer]').forEach(n=>{
-      for(const key of ['frDrawer','frStage','frShell','frSpacer'])delete n.dataset[key];
-    });
-    drawer=backdrop=pageBar=shell=opener=null;
-  }
-  function brand(){
-    const group=el('div','fr-brand');
-    const menu=button('',e=>openMenu(e.currentTarget),'fr-menu');
-    menu.ariaLabel='Open navigation';menu.title='Libraries, search and profile';
-    menu.setAttribute('aria-expanded','false');
-    menu.append(el('span','','☰'),el('b','','Menu'));
-    const home=button('Furrow',()=>{
-      if(location.pathname==='/' && !location.search && !location.hash){
-        if(window.scrollY>1||dashboard?.getBoundingClientRect().top < -1){
-          dashboard?.scrollIntoView({block:'start',behavior:'instant'});
-          window.scrollTo({top:0,behavior:'instant'});
-        }else openMenu(home);
-        return;
+  // Mark only the episode track. Keep Silo's season picker, carousel controls,
+  // watch progress and unavailable cards mounted with their original handlers.
+  function markEpisodes(section,heading,tags){
+    const named=/^episodes?\b/i.test(heading.textContent.trim());
+    const episode='[data-episode],.episode-card,a[href*="episode:" i],a[href*="episode%3a" i]';
+    const carousel='.embla__container,[data-slot=carousel-content],[data-slot=episode-list]';
+    if(!named&&!section.querySelector(episode+',[data-slot=episode-list],[role=tablist]'))return;
+    for(const track of section.querySelectorAll(carousel+',.flex,.grid,[class*=overflow-x],ul')){
+      if(track.closest('nav,[role=tablist],.embla__slide,.media-card,dialog')||
+        track.contains(heading)||track.querySelector('[role=tab],[role=tablist],'+carousel))continue;
+      const card=track.firstElementChild;
+      if(!card||!card.matches('.embla__slide,[data-slot=carousel-item],[data-episode],.episode-card,[class*=shrink-0],[class*=flex-none],[class*=snap-start],a,article,li,button'))continue;
+      // Some servers render the season buttons in a second carousel.
+      const explicit=track.dataset.slot==='episode-list'||track.querySelector(episode);
+      if(!explicit){
+        const numbered=/S\d+\s*E\d+/i.test(track.textContent);
+        if(!numbered&&(!named||!track.querySelector('img,[class*=aspect-video],[class*=aspect-\\[16]')))continue;
       }
-      const a=drawer.querySelector('a[href="/"],a.sidebar-logo');
-      if(a)a.click();else location.assign('/');
-    },'fr-wordmark');
-    home.ariaLabel=home.title=location.pathname==='/'?'Furrow · Back to top or open navigation':'Furrow home';
-    const studio=el('span','fr-studio-link');
-    studio.append(button('Studio',()=>window.frStudio.open(),'fr-studio-open'));
-    group.append(home,menu,studio);
-    return group;
+      tags.set(track,track.classList.contains('grid')?'episode-grid':'episode-track');
+    }
   }
-  function updateShell(host){
-    const root=document.documentElement;
-    const side=drawer?.isConnected?drawer:document.querySelector('aside:has(.sidebar-logo),.sidebar-inner,[data-sidebar=sidebar]:has(a[href="/"])');
-    const nav=side?.closest('aside,[data-slot=sidebar-container]')||side;
-    const page=host||document.querySelector('main');
-    if(!root.dataset.frTheme||window.frArt===false||!page||!nav||nav.contains(page)||page.contains(nav)||
-       !nav.querySelector('a[href]')||location.pathname.startsWith('/watch/')||innerWidth<760){
-      if(shell)resetShell();
+  function detailPage(page){
+    if(!page||!document.documentElement.dataset.frTheme||!/\/item\/[^/]+\/?$/.test(location.pathname)){
+      if(detailNodes.size||jumps)clearDetail();
       return;
     }
-    if(!shell||shell.page!==page||drawer!==nav||!backdrop?.isConnected){
-      resetShell();
-      // Find the two branches of the layout, including Silo's reserved rail width.
-      let common=nav.parentElement;
-      while(common&&!common.contains(page))common=common.parentElement;
-      if(!common||common===document.body&&nav.parentElement!==common&&!nav.closest('aside'))return;
-      let stage=page,rail=nav;
-      while(stage.parentElement!==common)stage=stage.parentElement;
-      while(rail.parentElement!==common)rail=rail.parentElement;
-      if(rail!==nav && rail.querySelector('main,video'))return;
-      shell={page};drawer=nav;
-      common.dataset.frShell='';
-      stage.dataset.frStage='';
-      drawer.dataset.frDrawer='';
-      if(rail!==nav&&rail!==document.body)rail.dataset.frSpacer='';
-      backdrop=button('',()=>closeMenu(),'fr-backdrop');
-      backdrop.hidden=true;backdrop.ariaLabel='Close navigation';
-      document.body.append(backdrop);
-    }
-    if(dashboard?.isConnected&&host===page&&location.pathname==='/'){
-      pageBar?.remove();pageBar=null;
-      const bar=dashboard.querySelector('.fr-nav');
-      if(!bar.querySelector('.fr-brand')){
-        const group=brand();
-        const search=drawer.querySelector('a[href*="/search"],a[href*="source=query"],button[aria-label*="Search" i]');
-        if(search)group.append(button('Search',()=>search.click(),'fr-find'));
-        bar.prepend(group);
-      }
-    }else if(!pageBar?.isConnected){
-      pageBar=el('nav','fr-pagebar');pageBar.ariaLabel='Furrow';
-      pageBar.append(brand());
-      const search=drawer.querySelector('a[href*="/search"],a[href*="source=query"],button[aria-label*="Search" i]');
-      if(search)pageBar.append(button('Search',()=>search.click()));
-      pageBar.append(button('Downloads',()=>window.open('#furrow-downloads','_blank'),'fr-downloads'));
-      page.prepend(pageBar);
-    }
-  }
-  document.addEventListener('click',e=>{
-    if(!drawer?.hasAttribute('data-fr-open'))return;
-    // A profile popup is portalled outside the sidebar. Let Silo run the
-    // selected action before dismissing the drawer underneath it.
-    if(e.target.closest('[role=menu] [role=menuitem]'))setTimeout(()=>closeMenu(false),0);
-    else if(drawer.contains(e.target)&&e.target.closest('a[href]'))closeMenu(false);
-  },true);
-  document.addEventListener('keydown',e=>{
-    if(!drawer?.hasAttribute('data-fr-open')||document.querySelector('dialog[open],[role=menu],[role=dialog]'))return;
-    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu()}
-    if(e.key==='Tab'){
-      const nodes=[...drawer.querySelectorAll('a[href],button:not(:disabled),input,[tabindex="0"]')].filter(n=>n.getClientRects().length);
-      if(!nodes.length)return;
-      if(document.activeElement===nodes[e.shiftKey?0:nodes.length-1]){
-        e.preventDefault();nodes[e.shiftKey?nodes.length-1:0].focus();
-      }
-    }
-  },true);
-  // Normal resizes are CSS-only. Rebuild the drawer at its breakpoint.
-  matchMedia('(min-width:760px)').addEventListener('change',schedule);
-  window.addEventListener('furrow-theme',schedule);
-
-  const dressed=new WeakMap();
-  function dressCards(page){
-    if(!page||!document.documentElement.dataset.frTheme)return;
-    // Measure all new cards first. Interleaving data attributes and layout reads
-    // forces the browser to recompute the entire shelf for each poster.
-    const pending=[];
-    for(const card of page.querySelectorAll('.media-card-longpress,.media-card:not(:has(.media-card-longpress))')){
-      if(card.closest('.fr-dash')||card.parentElement.closest('.media-card-longpress'))continue;
-      const img=card.querySelector('a[href*="/item/"] img,img');
-      if(!img||dressed.get(card)===img&&card.querySelector('[data-fr-caption]'))continue;
-      dressed.set(card,img);
-      const frame=img.closest('[class*="aspect-"],[data-slot=poster],.poster')||img.parentElement;
-      const framed=frame!==card&&card.contains(frame)&&!frame.querySelector('p,h3,h4');
-      const captions=[];
-      let shape;
-      const slide=card.closest('.embla__slide');
-      if(slide&&!slide.dataset.frShape){
-        const aspect=frame.getBoundingClientRect();
-        if(aspect.height>0)shape=aspect.width>aspect.height?'wide':'portrait';
-      }
-      const clip=frame.closest('a[href*="/item/"]');
-      // Only label siblings outside the artwork. Keep progress and actions intact.
-      for(let node=frame;node&&node!==card&&card.contains(node);node=node.parentElement){
-        for(const sibling of node.parentElement.children){
-          if(sibling===node||sibling===clip||!sibling.textContent.trim()||
-            sibling.matches('button,svg,[role=button],[data-slot=watch-progress],a[href*="/watch/"]')||
-            sibling.querySelector('img,button,video,[role=progressbar],a[href*="/watch/"]'))continue;
-          if(sibling.matches('p,h3,h4,span,div,a[href*="/item/"]')&&getComputedStyle(sibling).position!=='absolute')
-            captions.push(sibling);
+    const tags=new Map([[page,'page']]);
+    const heading=page.querySelector('h1,[data-slot="title-logo"],img[src*="/logo" i],img[class*="logo" i],[role=heading][aria-level="1"]');
+    const play=page.querySelector('a[href*="/watch/"],[data-slot=play-button],button:has(.lucide-play),button:has(.lucide-resume)');
+    const seed=heading||play;
+    if(seed&&!seed.closest('.section-row,.media-card,[role=dialog]')){
+      let info=seed.parentElement;
+      while(info&&info!==page&&(!info.querySelector('p,[data-slot=overview]')||
+        !info.querySelector('button,a[href*="/watch/"]')))info=info.parentElement;
+      if(info&&info!==page&&!info.querySelector('h2,.section-row,video')){
+        tags.set(info,'info');
+        if(heading)tags.set(heading,'title');
+        let block=info,posterFound=false;
+        // Follow the branch containing the metadata up to the hero. Avoid
+        // stretching any library shelves or turning them into flex items.
+        while(block.parentElement&&block.parentElement!==page){
+          const parent=block.parentElement;
+          if(parent.querySelector('h2,.section-row,[data-episode],video')||parent.children.length>12)break;
+          const siblings=[...parent.children].filter(n=>n!==block);
+          const cover=siblings.find(n=>n.matches('img,[data-slot=poster]')||n.querySelector('img'));
+          if(cover&&!posterFound&&!cover.matches('[class*="absolute"],[class*="backdrop"],picture')&&
+             !cover.querySelector('[class*="backdrop"]')&&!tags.has(cover)&&!cover.matches('nav')){
+            posterFound=true;tags.set(cover,'poster');tags.set(parent,'spread');
+          }else tags.set(parent,'wrap');
+          block=parent;
         }
+        if(block!==info)tags.set(block,tags.get(block)==='spread'?'spread hero':'hero');
+        const groups=new Map();
+        for(const control of info.querySelectorAll('button,a[href*="/watch/"],[role=button]')){
+          const row=control.parentElement;
+          if(row===info||!row.matches('div,ul')||row.closest('[role=radiogroup],[role=menu],[role=dialog],[data-slot=rating]'))continue;
+          groups.set(row,(groups.get(row)||0)+1);
+        }
+        for(const [row,count] of groups)if(count>=2)tags.set(row,'actions');
       }
-      pending.push({card,frame,framed,slide,shape,captions});
     }
-    for(const {card,frame,framed,slide,shape,captions} of pending){
-      if(framed)frame.dataset.frFrame='';
-      card.dataset.frCard='';
-      if(shape)slide.dataset.frShape=shape;
-      for(const caption of captions)caption.dataset.frCaption='';
+    const sections=[];
+    // Silo can put every row after Episodes inside one centred container.
+    // Widen the entire chain, applying the horizontal inset only once per row.
+    for(const h of page.querySelectorAll('h2,h3,[role=heading][aria-level="2"]')){
+      if(!h.textContent.trim()||h.closest('dialog,[role=dialog],.media-card,.media-card-longpress,.embla__slide,[data-episode],nav,button,[role=tablist],a[href*="/item/"]'))continue;
+      let section=h.closest('section,.section-row,[data-slot=carousel]');
+      if(!section||section.contains(seed)||section.querySelectorAll('h2').length>1){
+        section=h.parentElement;
+        while(section&&section.parentElement!==page&&section.parentElement&&
+          !section.parentElement.contains(seed)&&section.parentElement.querySelectorAll('h2,h3,[role=heading]').length===1)
+          section=section.parentElement;
+      }
+      if(!section||section===page||section.contains(seed)||!page.contains(section)||sections.some(s=>s.section.contains(h)))continue;
+      if(tags.has(section)&&tags.get(section)!=='rows')continue;
+      sections.push({h,section});tags.set(section,'section');
+      markEpisodes(section,h,tags);
+      for(let n=section.parentElement;n&&n!==page;n=n.parentElement){
+        if(tags.has(n))break;
+        tags.set(n,'rows');
+      }
     }
+    for(const [node] of detailNodes)if(!tags.has(node))node.removeAttribute('data-fr-detail');
+    detailNodes.clear();
+    for(const [node,role] of tags){
+      if(node.dataset.frDetail!==role)node.dataset.frDetail=role;
+      detailNodes.set(node,role);
+    }
+    if(!pageBar?.isConnected||!sections.length){jumps?.remove();jumps=null;return}
+    const labels=sections.slice(0,4).map(s=>s.h.textContent.trim());
+    const key=JSON.stringify(labels);
+    if(jumps?.isConnected&&jumps.dataset.key===key&&jumps.targets.every((n,i)=>n===sections[i].h))return;
+    jumps?.remove();jumps=el('div','fr-chapters');jumps.dataset.key=key;
+    jumps.targets=sections.slice(0,4).map(s=>s.h);
+    labels.forEach((label,i)=>{
+      const h=sections[i].h;
+      const jump=button('',()=>{h.scrollIntoView({block:'start'});h.tabIndex=-1;h.focus({preventScroll:true})});
+      jump.title=label;jump.append(el('span','',label));
+      jumps.append(withIcon(jump,/cast|crew/i.test(label)?'people':/episode|season/i.test(label)?'episodes':'grid'));
+    });
+    pageBar.prepend(jumps);
   }
   function mount(){
     if(!document.body)return;
     if(joined&&!location.pathname.startsWith('/watch/')){joined=false;tuned()}
-    maskEpisodes();
-    const host=document.querySelector('main:has(section.section-row)');
-    if(location.pathname!=='/'||!host||!getComputedStyle(document.documentElement).getPropertyValue('--furrow-home').trim()){
-      if(dashboard){
-        document.querySelector('dialog.fr-lab')?.close();
-        dashboard.remove();dashboard=null;
-        main.classList.remove('fr-cinema');delete main.dataset.frDensity;delete main.dataset.frCards;delete main.dataset.frTone;
-        for(const row of sections){row.classList.remove('fr-row','fr-hidden');row.style.order='';row.parentElement?.classList.remove('fr-rows')}
-      }
-      updateShell(null);dressCards(document.querySelector('main'));
-      return;
-    }
-    if(!dashboard?.isConnected||host!==main){
-      if(dashboard)dashboard.remove();
-      manual=false;main=host;dashboard=el('div','fr-dash');hero=el('div','fr-hero');editor=el('dialog','fr-editor');editor.setAttribute('aria-label','Home settings');
-      editor.onclick=e=>{if(e.target===editor && e.clientX<editor.getBoundingClientRect().left)editor.close()};
-      editor.onclose=()=>{if(!editor.open){picker=false;editor.refreshMovies=null}};
-      const nav=el('nav','fr-nav');nav.setAttribute('aria-label','Furrow home');
-      const browse=button('Browse',()=>main.querySelector('section.fr-row:not(.fr-hidden)')?.scrollIntoView({block:'start'}));
-      // Four primary destinations. Tonight's pick, Finish by and Channels live in Plan.
-      nav.append(el('strong','fr-grow','Furrow'),browse,button('Plan',plan,'fr-plan-open'),button('Cinema',cinema),button('Customise',()=>{picker=false;if(!editor.open)editor.showModal();edit()}));
-      const glyphs=[
-        'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v5H3z M14 15h7v5h-7z',
-        'M10 3Q10 11 2 12Q10 13 10 21Q11 13 19 12Q11 11 10 3Z M19 2v6 M16 5h6',
-        'M2 5h20v14H2z M9 9l6 3-6 3z',
-        'M3 7h5m4 0h9M3 17h10m4 0h4 M8 4v6h4V4z M13 14v6h4v-6z'
-      ];
-      nav.querySelectorAll('button').forEach((b,i)=>{
-        const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
-        svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
-        path.setAttribute('d',glyphs[i]);svg.append(path);b.prepend(svg);
-      });
-      nav.insertBefore(el('div','fr-reel'),nav.lastChild);
-      const finish=button('',finishBy,'fr-finish');
-      finish.append(el('span','','Finish by'),el('strong','','Tonight ↗'));
-      dashboard.append(nav,hero,finish,editor);main.prepend(dashboard);
-    }
-    updateShell(host);
-    dressCards(host);
-    refresh();
+    const page=document.querySelector('main');
+    const home=location.pathname==='/'&&page?.querySelector('section.section-row');
+    const item=location.pathname.includes('/item/');
+    const enabled=document.documentElement.dataset.frTheme;
+    if(pageBar&&!!editor!==!!home){pageBar.remove();editor?.remove()}
+    tools(enabled&&(home||item)?page:null);
+    syncHome(enabled&&home&&!page.querySelector('[data-slot=hero],.home-hero,.featured-hero')?page:null);
+    detailPage(page);
+    if(home&&editor?.open)refresh();
   }
   let route=location.pathname;
   function schedule(){
@@ -826,27 +716,39 @@
       timer=0;route=location.pathname;mount();
     });
   }
-  const relevant='main,aside,.sidebar-inner,.section-row,.media-card-longpress,.media-card,[data-episode],[data-episode-id],a[href^="/item/"],a[href^="/watch/"],.fr-dash,.fr-pagebar';
+  const relevant='main,aside,.sidebar-inner,.section-row,.media-card-longpress,.media-card,a[href^="/item/"],a[href^="/watch/"],.fr-pagebar';
   function affectsLayout(change){
-    if(!document.body || change.target.closest?.('.fr-dash,.fr-pagebar,.fr-lab,[role=menu],[role=tooltip]'))return false;
-    if(change.target===document.body || !drawer?.isConnected && shell)return true;
-    if(change.target.closest?.('h2,.media-card,.media-card-longpress,[data-episode],[data-episode-id]'))return true;
+    if(!document.body || change.target.closest?.('.fr-marquee,.fr-editor,.fr-context,.fr-pagebar,[role=menu],[role=tooltip]'))return false;
+    if(location.pathname.includes('/item/')&&change.target.closest?.('main')&&!change.target.closest?.('[data-fr-detail=section] .embla__slide')&&
+       (change.type==='attributes'||[...change.addedNodes,...change.removedNodes].some(n=>n.nodeType===1)))return true;
+    if(change.type==='attributes')return !!change.target.closest?.('section.section-row');
+    if(change.target.closest?.("h2,.media-card,.media-card-longpress"))return true;
     for(const nodes of [change.addedNodes,change.removedNodes]){
       for(const n of nodes){
         if(n.nodeType===1 && (n.matches(relevant)||n.querySelector(relevant)))return true;
       }
     }
-    return !shell && change.target.closest?.('aside,.sidebar-inner');
+    return !!change.target.closest?.('aside,.sidebar-inner');
   }
   // The shared observer already batches per frame, so mount straight away.
   const watch=changes=>{
+    if(location.pathname.startsWith('/watch/')&&route===location.pathname&&!pageBar)return;
+    for(const change of changes){
+      if(change.target.tagName==='IMG')upgrade(change.target);
+      for(const n of change.addedNodes)if(n.nodeType===1){
+        if(n.tagName==='IMG')upgrade(n);else n.querySelectorAll('img').forEach(upgrade);
+      }
+    }
+    for(const c of changes){
+      const row=c.target.closest?.('section.section-row');
+      if(row && c.attributeName!=='src')rowLinks.delete(row);
+    }
     if(!timer && (route!==location.pathname || changes.some(affectsLayout))){route=location.pathname;mount()}
   };
   if(window.frHooks)window.frHooks.observe(watch);
-  else new MutationObserver(changes=>{
-    if(!timer && (route!==location.pathname || changes.some(affectsLayout)))schedule();
-  }).observe(document.body,{childList:true,subtree:true});
-  window.addEventListener('furrow-items',schedule);
+  else new MutationObserver(watch).observe(document.body,{childList:true,subtree:true,attributeFilter:['src','href']});
+  window.addEventListener('furrow-items',()=>{if(location.pathname==='/')schedule()});
   window.addEventListener('popstate',schedule);
+  document.querySelectorAll('main img').forEach(upgrade);
   mount();
 })();

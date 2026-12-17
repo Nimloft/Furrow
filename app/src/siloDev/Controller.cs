@@ -69,35 +69,40 @@ namespace Furrow.SiloDev
             if((b&GamepadButtons.DPadDown)!=0 || r.LeftThumbstickY<-.55)return "down";
             return null;
         }
+        async void PanelPad(string key){
+            try{
+                var id=json.Deserialize<string>(await web.ExecuteScriptAsync("window.frPanelPad?.("+json.Serialize(key)+")??null"));
+                Button b;
+                if(id!=null && actions.TryGetValue(id,out b) && !b.IsDisposed && b.Visible && b.Enabled)b.PerformClick();
+            }catch(InvalidOperationException){}
+        }
         void PadAction(string key){
             if(keyboard!=null){KeyboardAction(key);return;}
-            if(downloadPanel!=null && mpv==IntPtr.Zero){
+            if(localView!=null){if(key=="back")CloseLocal();else PlayerAction(key=="accept"?"toggle":key);return;}
+            if(surface!=null && Controls.GetChildIndex(web)<Controls.GetChildIndex(surface)){
+                if(key=="back"){if(surface==downloadPanel)CloseDownloads();else CloseOmega();}
+                else if(key=="accept"||key=="left"||key=="right"||key=="up"||key=="down")PanelPad(key);
+                return;
+            }
+            if(downloadPanel!=null){
                 if(key=="back")CloseDownloads();
                 else if(key=="accept"){var b=ActiveControl as Button;if(b!=null)b.PerformClick();}
                 else SelectNextControl(ActiveControl,key=="down"||key=="right",true,true,true);
                 return;
             }
-            if(setup.Visible && mpv==IntPtr.Zero){
+            if(setup.Visible){
                 if(key=="accept"){var button=ActiveControl as Button;if(button!=null)button.PerformClick();else OpenKeyboard();}
                 else if(key=="view")ShowDownloads();
                 else if(key=="up"||key=="down")SelectNextControl(ActiveControl,key=="down",true,true,true);
                 return;
             }
-            bool playing=mpv!=IntPtr.Zero || watchPage!=null;
+            bool playing=watchPage!=null;
             if(key=="replay" || key=="surf"){if(playing)PlayerAction(key);return;}
-            if(key=="view"){if(playing)PlaybackStatus();else ShowDownloads();return;}
+            if(key=="view"){ShowDownloads();return;}
             if(key=="menu"){if(playing)PlayerAction("toggle");else ShowDownloads();return;}
             if(key=="search" && playing){PlayerAction("subs");return;}
-            if(key=="back" && mpv!=IntPtr.Zero){Shortcut(Keys.Escape);return;}
-            if(mpv!=IntPtr.Zero){
-                if(key=="accept")key="toggle";
-                if(key=="left")key="rewind";
-                if(key=="right")key="forward";
-                if(key=="up")key="louder";
-                if(key=="down")key="quieter";
-            }
             if(playing && (key=="toggle"||key=="forward"||key=="rewind"||key=="louder"||key=="quieter"))PlayerAction(key);
-            else if(mpv==IntPtr.Zero)WebAction(key);
+            else WebAction(key);
         }
         void OpenKeyboard(){
             if(keyboard!=null)return;
@@ -108,7 +113,7 @@ namespace Furrow.SiloDev
             Controls.Add(keyboard);keyboard.BringToFront();cursorKey=10;upper=symbols=false;
             for(int i=0;i<50;i++){
                 int n=i;
-                var b=new Button{FlatStyle=FlatStyle.Flat,UseMnemonic=false,Dock=DockStyle.Fill,Margin=new Padding(2),TabStop=false};
+                var b=new DesktopButton{FlatStyle=FlatStyle.Flat,UseMnemonic=false,Dock=DockStyle.Fill,Margin=new Padding(2),TabStop=false};
                 b.FlatAppearance.BorderSize=0;
                 b.Click+=delegate{cursorKey=n;KeyboardAction("accept");};
                 keyboard.Controls.Add(b,i%10,i/10);

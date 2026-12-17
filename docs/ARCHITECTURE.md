@@ -7,15 +7,25 @@ Since 0.9.1, Furrow for Windows is a small C# WinForms shell
 .NET Framework compiler). It hosts the connected server's own Silo web client in
 WebView2 and adds Furrow on top:
 
-- **Injected scripts and styles** (`Home.js`, `Controls.js`, `Studio.js`,
-  `ThemeLab.js`, `Omega.js`, `Offline.js`, `Overlay.js`, `Furrow.css`) build the
-  Furrow Home, Plan, Studio, themes, gamepad navigation and downloads on top of
+- **Injected scripts and styles** (`Home.js`, `Controls.js`, `Moments.js`,
+  `Offline.js`, `Overlay.js`, `Furrow.css`) build the
+  Plan, Moments, Noir styling, gamepad navigation and downloads on top of
   Silo's pages.
-- **Native pieces** in C#: embedded mpv playback and its controls, Downloads
+- **Native pieces** in C#: Downloads
   storage, the gamepad, taskbar and media controls, signed updates and diagnostics.
-- **Bridge.** Web messages and host objects are disabled. Scripts signal the shell
+- **Bridge.** Web messages and host objects are disabled on Silo pages. A separate
+  local WebView2 document plays downloads with HTML video and reports
+  progress to the shell. Only that document has a download folder mapping. Scripts signal the shell
   with `window.open('#furrow-…')`. The shell reads results with `ExecuteScriptAsync`.
   Silo's session headers stay inside the page and are never handed to native code.
+
+### Native Silo features
+
+Use Silo’s existing navigation, permissions, dialogs and settings whenever
+the server provides a feature. Apply the shared colour variables without
+replacing Silo’s controls. Requests, Watch Party and spoiler preferences
+belong to Silo. Keep party detection in Player.cs and Hooks.js consistent
+so channels and Moments never take over a recognised party route.
 
 ### Silo hooks
 
@@ -44,23 +54,14 @@ issue, with the server address removed.
 
 ## The Kotlin tree: `app/src/main`, `player`, `shared`
 
-This is the Compose Desktop client that shipped as Furrow 0.9.0 (and before that
-as Silage's Windows port). It no longer ships. It is kept because:
+This tree contains the former Compose Desktop client. Its historical branding
+and splash renderer are retained for reference. The standalone Windows app
+uses the Turn mark and builds without Gradle.
 
-- it renders Furrow's branding. `assets/branding/generated/*`,
-  `packaging/windows/furrow.ico` and `docs/media/splash.gif` come from
-  `ui/FurrowLogo.kt`, `ui/LogoIcon.kt` and `splash/*`;
-- CI tests it in its own workflow (`kotlin.yml`) whenever Kotlin or Gradle
-  files change, so the renderers keep working.
-
-The standalone build only reads the committed files. It never runs Gradle. To
-change the logo or splash:
-
-1. Edit `FurrowLogo.kt` / `LogoIcon.kt` / `splash/*` (and `assets/branding/headland.svg`,
-   the mark used inside the web UI, to match).
-2. Run `gradlew :app:runLogoRender -Pout=build/branding`. It writes `logo-1440.png`,
-   `icon-*.png`, `furrow.ico` and `splash.gif`. Copy them over the committed files
-   listed above.
+1. Edit `assets/branding/turn.svg` and match the native `TurnMark` curves in
+   `app/src/siloDev/Furrow.cs`. The startup animation uses the same curves.
+2. Run `scripts/windows/render-turn.ps1` to refresh the PNGs in
+   `assets/branding/generated` and the multi-size `packaging/windows/furrow.ico`.
 3. Rebuild with `scripts/windows/build-silo-dev.ps1` and check the splash and icons.
 
 Do not add new product features to the Kotlin tree. Whether to retire it

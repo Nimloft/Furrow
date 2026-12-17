@@ -5,12 +5,14 @@
   // Keep Silo's skip link reachable by Tab without covering the sidebar logo.
   css.textContent+='a.sr-only[href="#main-content"]:focus{inset-inline-start:50%!important;transform:translateX(-50%);white-space:nowrap}';
   document.head.append(css);
+  const clearControllerFocus=()=>document.querySelector('[data-fr-focus]')?.removeAttribute('data-fr-focus');
+  document.addEventListener('pointerdown',clearControllerFocus,true);
   const visible=n=>n.getClientRects().length && !n.matches('a[href="#main-content"].sr-only,:disabled,[aria-disabled=true]') &&
     !n.closest('[inert],[aria-hidden=true]') && getComputedStyle(n).visibility==='visible';
   const editable=n=>n?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=submit],[type=button],[type=hidden])') && !n.readOnly;
   let field;
   function move(dir){
-    const root=document.querySelector('dialog[open],[role=dialog]:not([aria-hidden=true]),[role=menu]')||document.querySelector('[data-fr-open]')||document;
+    const root=document.querySelector('dialog[open],[role=dialog]:not([aria-hidden=true]),[role=menu]')||document;
     const nodes=[...root.querySelectorAll('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"]),[role=menuitem],[role=option]')].filter(visible);
     const active=document.activeElement;
     const step=dir==='left'||dir==='up'?-1:1,vertical=dir==='up'||dir==='down';
@@ -31,7 +33,7 @@
       if(cost<score){target=n;score=cost}
     }
     if(!target){if(vertical)window.scrollBy(0,step*innerHeight*.65);return}
-    document.querySelector('[data-fr-focus]')?.removeAttribute('data-fr-focus');
+    clearControllerFocus();
     target.dataset.frFocus='';
     target.focus({preventScroll:true});
     target.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -41,6 +43,28 @@
   window.frControl=(action,key)=>{
     const v=document.querySelector('video');
     const active=document.activeElement;
+    if(action==='playback-settings'){
+      const link=document.querySelector('a[href$="/settings/playback"]');
+      if(link&&new URL(link.href).origin===location.origin)link.click();
+      else location.assign('/settings/playback');
+      return;
+    }
+    if(action==='subtitle-search'&&v){
+      // Leave the menu open for manual selection on unfamiliar Silo versions.
+      const trigger=hook('subtitles','button[aria-label^="Subtitles" i]');
+      if(!trigger||trigger.disabled)return;
+      if(trigger.getAttribute('aria-expanded')!=='true')trigger.click();
+      const start=location.href;
+      let attempts=12;
+      function findSearch(){
+        if(location.href!==start||!v.isConnected)return;
+        const search=[...document.querySelectorAll('[role=menu] [role=menuitem],[role=menu] button,[role=dialog] button,[data-slot=popover-content] button')]
+          .find(b=>visible(b)&&/^(search (for )?subtitles|subtitle search|find subtitles)[.…]*$/i.test((b.ariaLabel||b.textContent).trim()));
+        if(search)search.click();
+        else if(--attempts>0)setTimeout(findSearch,50);
+      }
+      requestAnimationFrame(findSearch);return;
+    }
     if(action==='surf'||action==='surf-back')return window.frSurf?.(action==='surf'?1:-1);
     if(action==='replay'&&v)return replay(v);
     if(action==='state')return v && v.readyState && Number.isFinite(v.duration) && !v.ended?
@@ -83,7 +107,6 @@
       if(editable(active))return active.blur();
       if(document.fullscreenElement)return void document.exitFullscreen();
       if(document.querySelector('[role=dialog],[role=menu]'))return void active.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-      if(document.querySelector('[data-fr-open]'))return document.querySelector('.fr-backdrop')?.click();
       if(location.pathname!=='/')history.back();
       return;
     }
@@ -110,7 +133,7 @@
     if(dialogue&&dialogue.video!==v)dialogue.restore();
     if(!dialogue){
       const tracks=[...v.textTracks].filter(t=>['subtitles','captions'].includes(t.kind));
-      const track=tracks.find(t=>t.mode==='showing')||tracks.find(t=>t.language===navigator.language.split('-')[0])||tracks[0];
+      const track=tracks.find(t=>t.mode==='showing')||tracks.find(t=>t.mode==='hidden')||tracks[0];
       const prior=track?.mode;
       if(track)track.mode='showing';
       const finish=()=>{if(!v.seeking&&v.currentTime>=dialogue.end)restore()};
@@ -129,30 +152,4 @@
     dialogue.end=Math.max(dialogue.end,v.currentTime);
     v.currentTime=Math.max(0,v.currentTime-15);
   }
-  let installed,owner;
-  function install(){
-    const nav=document.querySelector('.fr-nav,.fr-pagebar')||hook('sidebar','aside nav,.sidebar-inner nav');
-    if(!nav){installed=owner=null;return;}
-    for(const old of document.querySelectorAll('.fr-downloads'))if(old.parentNode!==nav)old.remove();
-    owner=nav;
-    installed=nav.querySelector('.fr-downloads');
-    if(installed)return;
-    const b=document.createElement('button');b.type='button';b.className='fr-downloads';
-    installed=b;
-    b.textContent='↓  Downloads';b.title='Downloads (Ctrl+D)';
-    b.onclick=()=>window.open('#furrow-downloads','_blank');
-    if(nav.classList.contains('fr-nav'))nav.insertBefore(b,nav.lastElementChild);
-    else {
-      b.style.cssText='display:flex;padding:10px 14px;margin:6px 12px;border-radius:10px;color:inherit;background:rgba(128,128,128,.12);font:inherit;cursor:pointer';
-      nav.append(b);
-    }
-  }
-  const watch=changes=>{
-    if(!installed?.isConnected || installed.parentNode!==owner){
-      if(owner || changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1)))install();
-    }else if(!owner.matches('.fr-nav,.fr-pagebar') && document.querySelector('.fr-nav,.fr-pagebar'))install();
-  };
-  if(window.frHooks)window.frHooks.observe(watch);
-  else new MutationObserver(watch).observe(document.body,{subtree:true,childList:true});
-  install();
 })();

@@ -21,23 +21,10 @@ namespace Furrow.SiloDev
                     ";--fr-edge:"+Edge+";--fr-glow:"+Glow+";--fr-ink:"+Ink+";"; }
             }
         }
-        static readonly Theme[] themes={
-            new Theme("Press Play","#21204b","#312d68","#48418b","#fffbf2","#d3d2ff","#ffe24c","#6257b3","#7854c6","#21204b"),
-            new Theme("Cassette","#ffee75","#fff5ac","#ff90a7","#221b31","#544050","#221b31","#221b31","#ff6b8d","#ffee75"),
-            new Theme("Junction","#1c2038","#303554","#41486b","#f4f3ff","#cdd0ee","#bda8ff","#535b84","#645699","#1c2038"),
-            new Theme("Panorama","#171e2b","#1c283c","#30435e","#ffffff","#c7d6e8","#b6dbff","#435674","#355b89","#101a29")
-        };
-        int themeIndex;
+        static readonly Theme Noir=new Theme("Noir","#000000","#111214","#1c1d20","#fafafa","#a1a1a4","#f2bc62","#2b2c30","#151619","#15100b");
+        Theme Palette {get{return Noir;}}
         bool themed=true;
-        Theme Palette { get {return themes[themeIndex];} }
         static Color RGB(string hex){return ColorTranslator.FromHtml(hex);}
-
-        void SelectTheme(int index)
-        {
-            themeIndex=index;
-            themed=true;
-            ApplyOptions(true);
-        }
 
         Theme paintedTheme;
         void ApplyChrome()
@@ -45,38 +32,23 @@ namespace Furrow.SiloDev
             var p=Palette;
             if(paintedTheme==p)return;
             paintedTheme=p;
+            ApplyBrand(p);
             BackColor=web.DefaultBackgroundColor=RGB(p.Base);
             ForeColor=RGB(p.Text);
-            address.BackColor=fallback.BackColor=RGB(p.Raised);
-            address.ForeColor=fallback.ForeColor=ForeColor;
+            address.BackColor=RGB(p.Raised);
+            address.ForeColor=ForeColor;
             connect.FlatStyle=FlatStyle.Flat;
             connect.FlatAppearance.BorderSize=0;
             connect.BackColor=RGB(p.Primary);
             connect.ForeColor=RGB(p.Ink);
             status.ForeColor=RGB(p.Muted);
-            styleChoice.Text=p.Name+"    ▾";
-            StyleAction(styleChoice,false);StyleAction(connect,true);StyleAction(downloads,false);
+            StyleAction(connect,true);StyleAction(downloads,false);
             setup.BackColor=BackColor;setup.Invalidate();
-            if(hud!=null)hud.ApplyPalette();
-            if(inspector!=null){inspector.BackColor=BackColor;inspector.ForeColor=ForeColor;}
             if(keyboard!=null){
                 keyboard.BackColor=RGB(p.Panel);
                 PaintKeys();
             }
             if(downloadPanel!=null)RefreshShelfTheme();
-        }
-
-        // Only accept the fixed choices from a user gesture on the current server.
-        bool ThemeLink(string url)
-        {
-            Uri target;
-            if(!Uri.TryCreate(url,UriKind.Absolute,out target) || !SameOrigin(server,target))return false;
-            for(int i=0;i<themes.Length;i++){
-                if(Uri.UnescapeDataString(target.Fragment)!="#furrow-theme-"+themes[i].Name)continue;
-                SelectTheme(i);
-                return true;
-            }
-            return false;
         }
 
         sealed class MenuColours : ProfessionalColorTable

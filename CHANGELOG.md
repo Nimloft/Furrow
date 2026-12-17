@@ -1,145 +1,167 @@
 # Changelog
 
-## 0.9.2 — 2026-12-17
+## 1.0.0 — 17 December 2026
 
-- Spoiler Shield now covers the episode row on Silo title pages. It used to
-  look for markup Silo never produces, so only Home cards were masked.
-- Turning on Spoiler Shield also turns on Silo's own "Blur unwatched episode
-  images" and "Hide unwatched episode descriptions" for your profile, so
-  Silo's other apps and pages Furrow does not reach are covered too. Turning
-  it off restores only the switches Furrow changed.
-- Next episode, Subtitles, Trailers and the Omega speed test are recognised in
-  every language Silo supports, not only English.
-- If a WebView2 page renderer crashes, Furrow reloads the page instead of
-  leaving a blank window. Browser failures, missing Silo hooks, download speed
-  and previously silent errors are written to the log, and Copy diagnostics
-  counts WebView2 crash reports.
-- Home's bar is down to Browse, Plan, Cinema, Downloads and Customise. Plan
-  holds Tonight's pick, Finish by and Channels. Studio now opens full screen
-  with larger text.
-- In Press Play, the tile beside the banner shows a daily Tonight's pick when
-  Continue Watching already starts with the same title.
-- Downloads move 4 MiB blocks and decode them off the interface thread, so
-  large files transfer faster and the window stays responsive.
-- F2 → Troubleshooting: Integration health shows which parts of Silo's web
-  client Furrow found. Copy diagnostics gathers versions, settings and the
-  recent log for an issue. Furrow now keeps a redacted log and reports
-  unexpected errors instead of closing.
-- Furrow's scripts share one page observer, and the gamepad is polled slowly
-  until a controller connects.
-- For contributors: `scripts/check-silo-hooks.ps1` (with `-UpdateLabels`), a
-  weekly Silo hook check workflow, `build-silo-dev.ps1 -Folder` and
-  docs/ARCHITECTURE.md. The Kotlin client's tests run only when Kotlin or
-  Gradle files change.
+Furrow’s first stable Windows release brings together the 0.9.0 and 0.9.1 previews and the 0.9.2 development work. These notes describe what ships in 1.0.0 and explain what changed during the previews.
 
-## 0.9.1 — 2026-12-15
+### Installation and upgrades
 
-### Standalone Windows app
+- Furrow continues the Windows port of [Silage](https://github.com/evman/silage) as a separate project. It has its own per-user installer, uninstall entry, update key and release channel. Linux packages and the KDE Dolby Vision helper stayed with Silage. Discord status is hidden.
+- The first preview used a Kotlin desktop interface and could migrate Silage settings, sign-in, layout and downloads. From 0.9.1, a standalone Windows shell loads the connected server’s Silo interface in WebView2. It needs neither Java nor the native companion. Server interface changes appear without a new desktop build.
+- **Upgrading from 0.9.0** requires signing in again and downloading any titles you want offline. Older settings and media remain on disk. The standalone profile from 0.9.1 carries over. Ctrl+L changes servers.
+- Release builds check for updates on startup and download them in the background. Furrow checks the Ed25519 signature on the checksum list and verifies the installer again before running it. Choose **Install and restart** when ready.
 
-- Furrow now loads the connected server’s Silo interface in WebView2.
-  Server UI updates appear without rebuilding Furrow. The new profile
-  remembers the server and web sign-in. Ctrl+L changes servers.
-- The animated Furrow logo covers startup while Silo loads. Returning
-  users go straight to the saved server without the address form flashing.
-- F2 opens Furrow tools for appearance, playback, downloads and keyboard.
-  The Windows app runs in one window using the current Silo sign-in.
-  It no longer bundles the native companion or needs a Java runtime.
-- The new profile requires a first sign-in. Earlier settings and offline
-  files stay on disk and are not imported.
-- Restored automatic update checks on startup, background downloads and
-  one-click installation with restart. F2 includes Check for updates.
-  Furrow verifies the Ed25519 signature on the checksum list and checks
-  the installer against it again immediately before running it.
+### Windows controls
 
-### Home and discovery
+- F2 opens the desktop tools. F11 toggles fullscreen. Use F4 or select a text field with A for the on-screen keyboard. Gamepad navigation skips the accessibility link, which remains available with Tab.
+- Windows taskbar previews provide seek, play, pause and next-episode controls. The taskbar shows playback progress.
+- Returning users go straight to their saved server. The startup animation honours Reduce motion. Restore Silo’s appearance from F2.
 
-- Added a Furrow home screen, navigation and a clickable Furrow logo.
-  The featured banner requests 1920-pixel backdrops and only shows
-  unwatched titles. It excludes Continue Watching across rows, including
-  shows that also appear in the watchlist.
-- Browse upcoming spotlight titles using poster previews. New navigation
-  icons, section markers and a wider cinematic backdrop distinguish Home.
-- Tonight’s Pick lists movies from loaded home rows. Filter by mood,
-  genre, runtime and watch status, then open a movie or use Pick for me.
-- Cinema Mode shows fullscreen artwork, keyboard navigation and access
-  to trailers where Silo provides them.
-- Customise lets you reorder and hide rows, choose a colour palette and
-  change poster shape and size. Large posters now have room for captions.
-- Updated the typography, icons, splash screen and branding. Removed gold
-  hover outlines and fixed the black background behind the logo on hover.
-  Choose Noir, Lagoon or Velvet from Customise or F2 to theme the shell,
-  Silo interface, player controls, downloads and keyboard. F2 also restores
-  the server appearance.
+### Windows desktop and Home
+- Added Settings → Furrow for version information, updates and release notes. Use the title bar arrow or Alt+Left to go back.
+- Cinema Automation, Integration Health and desktop prompts share the dark window frame. Mouse clicks clear controller focus outlines.
+- Furrow sends its app name and version to Silo and keeps the existing device ID.
+- Adjusted the sidebar wordmark and softened oversized episode stills when displayed as small cards.
+- Downloads and live Omega charts now open over Silo using its typography and colours. Downloads still works offline.
+- Fixed the white frame around maximised windows.
+- Added a dark Windows title bar with a fullscreen button. F11 restores the frame.
+- Furrow retries once if WebView2 crashes during startup. A repeat crash
+  offers a restart button instead of leaving a blank window.
+- Extended the animated logo reveal and kept the reduced-motion option.
+- Fixed clipped title navigation and kept the skip link visible only for Tab navigation.
+- Fullscreen now shows an exit button on entry and at the top edge. F11
+  restores the window within the desktop work area.
+- Cancel download stops the queue and discards the partial transfer.
+  Pause keeps the partial file for later.
+- Restored the Silage-style black Home screen. Hover over a poster or focus it
+  with the keyboard to see artwork, runtime and a summary. Episode previews
+  use series artwork. Silo still controls the shelves and playback.
+- The desktop sidebar expands on hover or keyboard focus.
+- Removed the theme preview gallery. The new Turn logo appears in the Windows icon, title bar and sidebar. It animates from the first visible
+  splash frame and stays still with Reduce motion enabled.
+- Home and title pages share icon buttons with a consistent height.
+- On recognised Silo title pages, the desktop layout gives the poster, plot
+  and controls more room. Cast & Crew, Also in and More Like This now align
+  with the full episode row on wide displays. Jump to sections from the
+  toolbar. Silo still handles playback, ratings, audio and subtitles.
+- Episode rows fit more complete cards on wide screens while keeping Silo’s
+  inline season selector and missing or upcoming episodes in place.
+  Season downloads skip entries marked unavailable.
+- Silo’s sidebar, libraries, search, profile controls, Home rows and badges
+  stay in place. Removed the duplicate drawer, Browse picker, spotlight,
+  resume card, Cinema Mode and row editor. A compact toolbar provides
+  Plan, Moments and Downloads.
 
-### Playback
+### Native Silo features
+- Use Silo’s profile settings to blur unwatched episode images and hide their
+  descriptions. Furrow no longer covers cards with opaque placeholders or
+  changes those settings. Existing Silo preferences remain in effect.
+- Requests and Watch Party stay in Silo, including their permissions, forms
+  and dialogs. The separate Omega request tracker and Studio voting screen
+  from earlier development builds have been removed.
+- Silo Web is the only streaming player. Its profile settings govern Next
+  Up, separate HDR and SDR subtitle brightness, preferred or original audio
+  and subtitle search on supported servers. Access Silo settings and
+  subtitles through F2.
+- Removed mpv, its playback overlay, output profiles, stream interception
+  and the Vulkan fallback. Downloads use HTML video in WebView2. Some
+  formats previously supported by mpv may need online playback.
+- Next episode, Subtitles and the Omega speed test now recognise
+  translated labels across Silo’s supported languages.
 
-- Silo's built-in player is now the default. WebView2 can use local GPU
-  acceleration. The server controls hardware transcoding.
-- Choose mpv in F2 for one title or set it as the preferred player.
-  Furrow opens mpv in the same window using the existing playback session.
-  Fixed stream detection for HTTP 201 responses, signed streams and
-  in-page navigation. A badge explains browser fallback.
-- Added auto-hiding playback controls, seeking, volume, embedded audio
-  and subtitle menus, Skip Intro and Up Next. Silo supplies markers and
-  episode navigation. More includes a switch to the web player.
-- Synced native progress with Silo, accounting for different stream
-  start times when Silo changes its browser playback plan.
-- Added hardware decoding, HDR output, fullscreen refresh matching,
-  display profiles, exclusive WASAPI output and fixed channel layouts.
-  Receiver passthrough supports AC-3, E-AC-3, DTS, DTS-HD and TrueHD.
-- Added Windows media controls and media keys. F3 opens Playback Inspector
-  with delivery, decoder, display, audio, network and buffer details.
-- Direct Play Guarantee asks before accepting converted or unverified
-  playback. Adaptive buffering adjusts the cache target from 30 to 120
-  seconds based on bitrate and stalls.
+### Plan and Channels
 
-### Omega
+- Tonight’s Pick filters films from loaded Home rows by mood, genre, runtime and watch status. Choose a title or let Furrow pick one.
+- Plan brings together Tonight’s Pick, Finish by and Furrow Channels.
+- Finish by suggests unfinished films or consecutive episodes that fit a
+  deadline, accounting for saved progress. Set a local time or add 30, 60,
+  90 or 120 minutes. An earlier time means tomorrow. See estimated end times
+  and start the first item directly.
+- Channels creates looping schedules from visible Home rows, grouped by media
+  type and genre. The guide shows what’s on now, progress and the next title.
+  Join in progress, let the schedule advance or change channels with Page Up,
+  Page Down or a right stick click. Viewing can update Silo history.
 
-- On Omega servers, Settings → Playback includes a route test beneath
-  Silo’s speed test. Furrow reads the recommended Silo address, keeps
-  five recent results and asks before switching routes.
-- Ctrl+Shift+R opens route recovery. Furrow can offer to resume the same
-  title after a switch. A different server address may require sign-in.
+### Desktop playback tools
+- Retired Furrow Studio, its playlists, timelines, mixes, scene panel and
+  viewing reports. Silo handles queues, credits and viewing history.
+- Find saved moments and episode recaps under Plan. Pause to save a moment
+  or set an intermission. Open cinema automation with F2.
+- **Previously On** replays sections you actually watched from the last
+  episode. Replays can change your Silo resume point.
+- **Sleep timer** stops playback after 5 to 180 minutes. Optionally close
+  Furrow when the timer ends. Open it with Ctrl+Shift+S or F2. The timer lasts for the current session.
+- **Smart Intermission** shows time remaining and the revised finish time on
+  pause. Set an optional automatic resume timer up to 120 minutes.
+- **My Moments** (B on the keyboard) saves a timestamp and a frame where
+  available. Add notes, revisit moments or delete them.
+- **Cinema Automation** can enter fullscreen and dim a local WLED
+  device during playback. Furrow attempts to restore its brightness on exit.
 
-### Windows controls and downloads
+### Playback and offline viewing
 
-- Open Downloads from navigation or Ctrl+D. Save movies, episodes and
-  supported seasons, pause and resume transfers and play saved files
-  offline. Reopen Downloads online to sync pending playback progress.
-  Existing companion downloads stay in their previous location.
-- Episode downloads now use both the series and episode IDs, start at
-  the saved Silo position and handle files larger than 2 GiB.
-- Gamepad navigation skips the hidden accessibility link. Tab still
-  reveals it above the page, clear of the Furrow logo.
-- Added gamepad navigation, playback shortcuts and an on-screen keyboard
-  for server entry, sign-in, search and other text fields. Use F4 or
-  select a field with A.
-- Windows taskbar thumbnails now offer seek, play or pause and next
-  episode controls. Taskbar progress follows Silo and mpv playback.
+- Open Downloads with Ctrl+D to save movies, episodes and supported seasons. Resume transfers and watch saved files without a server connection. Reopen Downloads online to sync pending progress.
+- Episode downloads use both series and episode IDs and start at the saved Silo position. Transfers support files larger than 2 GiB.
+- **What did they say?** replays 15 seconds with temporary subtitles and
+  restores the prior setting when playback catches up. Press F6 or click the
+  left stick, or use F2. Replay works without
+  subtitles if no suitable track is available.
+- **Smart Downloads** keeps up to three unwatched episodes per followed show.
+  Open an episode, press Ctrl+D and follow from there. Furrow checks when
+  Downloads opens, after local playback and periodically while signed in.
+  Original-quality transfers can use metered data.
+- The storage view shows usage, followed shows, transfer status and saved
+  copies. Choose a limit of 5, 10, 20 (default), 50, 100 or 200 GiB per
+  profile and device. Lowering it keeps existing files.
+- Pause, resume or refresh Smart Downloads. Watched Smart copies are removed
+  after sync and server confirmation. Keep converts a copy to a manual
+  download. Stop following keeps existing copies.
 
-## 0.9.0 — 2026-12-14 (Furrow)
+### Omega routes
 
-- First release of Furrow, which continues Silage's Windows version as its own
-  project at github.com/minimalhandle/Furrow.
-- On first start Furrow copies Silage's settings, sign-in and window layout, and
-  moves its downloads, from `%APPDATA%\Silage` and `%LOCALAPPDATA%\Silage`. Silage
-  is otherwise left as it is.
-- Furrow installs as a separate app (`Furrow-Setup.exe`, its own uninstall entry)
-  and updates from its own releases, signed with its own key.
-- Linux packages, the KDE Dolby Vision helper and the Linux release pipeline are
-  removed. Discord status is hidden until Furrow has its own Discord application.
-- A new look: a new logo and app icon (a field in an F), a labelled sidebar with
-  foldable Libraries, Discover and Your stuff sections, a bigger Home banner, and
-  card captions that say a title's year and kind or how much is left.
-- Title pages are rebuilt: a full-width backdrop, IMDb and TMDB ratings, an amber
-  play button ("Start from Episode 1"), season posters, a row of episode cards
-  (each opens its own page), and portrait cast cards. An episode's page links
-  back to its show and season.
-- On an episode's card, the show name opens the show and the episode line opens
-  the episode.
-- Text is set in Plus Jakarta Sans, the font of Silo's web client.
+- Furrow keeps five recent results and can offer to resume the same title after switching. A different server address may require sign-in.
+- Compare speeds runs the official Omega route test inside Furrow. See
+  live Direct, CDN and CDN2 speed graphs, ping and the recommendation.
+  You can cancel, retry or confirm a route switch.
+- On detected Omega servers, choose Compare speeds in the sidebar or use the
+  matching Connection row in Playback settings. Removed Omega Hub, Stream
+  Monitor, Library Radar and show tracking.
+- Review saved results and confirm route changes inside Furrow from F2 or
+  Ctrl+Shift+R during playback.
 
-## Earlier versions
+### Performance, reliability and troubleshooting
+- Downloads use 4 MiB blocks and decode them off the interface thread.
+  Home also processes catalogue JSON in the background, skips unnecessary
+  episode responses and reuses links on unchanged shelves.
+- Furrow requests original artwork or the largest supported width for
+  posters, backdrops, photos, logos and episode stills. Signed image links
+  stay intact. High-resolution artwork can use more bandwidth and memory.
+- Shared page observation batches updates by frame. Controller polling slows when disconnected or inactive.
+- A failed WebView2 renderer reloads automatically. Furrow reports unexpected
+  errors and logs browser failures, missing Silo controls, transfer speeds,
+  navigation issues and playback failures. Taskbar permission errors are
+  handled without interrupting playback.
+- F2 → Troubleshooting includes Integration health, Open log folder and Copy
+  diagnostics. Reports include versions, settings, recent logs, detected
+  controls and crash report counts. Logs rotate at 1 MiB and redact signed
+  links and tokens. Copied reports omit the server address.
 
-Furrow 0.9.0 includes everything in Silage 0.8.0 for Windows. For releases
-before that, see [Silage's changelog](https://github.com/evman/silage/blob/main/CHANGELOG.md).
+### Development and release checks
+- Added isolated Windows end-to-end coverage for WebView2, native controls,
+  Moments, Omega, styling, playback, progress sync, downloads and recovery.
+  Tests wait for page conditions. CI and release jobs keep logs and new crash
+  dumps on failure. Kotlin tests run on Kotlin or Gradle changes or by hand.
+- Added shared Silo integration definitions, translated labels, a weekly
+  compatibility workflow and `scripts/check-silo-hooks.ps1 -UpdateLabels`.
+- Added named builds with `-Folder`, separate `-Preview` output, consistent
+  line endings and [architecture notes](docs/ARCHITECTURE.md).
+- Release jobs verify the signed candidate on a clean runner and check both
+  installer hashes before publishing and promoting the same build.
+
+### Changes during the previews
+
+- The early desktop design introduced the field-shaped F, labelled sidebar, large Home banner and cards with year, type or remaining time. The original title pages showed rating links, seasons, cast portraits and separate links for shows and episodes. The current interface uses Silo’s own navigation and title data with Furrow’s Turn mark and Noir styling.
+- The standalone preview tried an unwatched spotlight, fullscreen Cinema Mode, trailers, a row editor, poster sizing and several colour palettes. The final layout uses Silo’s Home settings and a single optional desktop theme.
+- The optional mpv player in 0.9.1 handled native progress, seeking, audio, subtitles, markers, HDR, hardware decoding, refresh matching and receiver output. The switch to Silo Web retired those native controls and their display and audio profiles. See [the Windows guide](docs/WINDOWS.md) for playback requirements.
+
+[Earlier Silage history](https://github.com/evman/silage/blob/main/CHANGELOG.md) · [0.9.0 and 0.9.1 preview notes](https://github.com/minimalhandle/Furrow/blob/v0.9.1/CHANGELOG.md)

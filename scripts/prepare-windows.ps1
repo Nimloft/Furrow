@@ -29,6 +29,9 @@ if ($iscc) {
     if ($LASTEXITCODE -ne 0) { throw 'Installing Inno Setup failed' }
 }
 
+# The standalone WebView2 app has no native player dependencies.
+if ($Standalone) { return }
+
 $native = Join-Path $root 'native'
 New-Item -ItemType Directory -Force $native | Out-Null
 $expected = @{

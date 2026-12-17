@@ -10,8 +10,9 @@
   const key='furrow.hooks.v1';
   let seen;
   try{seen=JSON.parse(localStorage.getItem(key))||{}}catch{seen={}}
+  const routes=new Map(list.map(h=>[h,new RegExp(h.route||'^/')]));
   const applies=h=>{
-    const re=new RegExp(h.route||'^/'),path=location.pathname;
+    const re=routes.get(h),path=location.pathname;
     return re.test(path)||re.test(path.replace(/^\/[^/]+(?=\/)/,''));
   };
   // Silo translates its labels. hookLabels.json holds every language's text for
@@ -48,13 +49,18 @@
     // Keep document order so find() returns the first match on the page.
     return [...found,...extra].sort((a,b)=>a===b?0:a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
   }
-  const find=(name,root)=>all(name,root)[0]||null;
+  function find(name,root=document){
+    const hook=byName.get(name);
+    if(hook?.selector&&!hook.labels&&!hook.text)return root.querySelector(hook.selector);
+    return all(name,root)[0]||null;
+  }
+  const party=()=>/(?:^|[/?&#])(?:watch[-_]?party|watch[-_]?together|party)(?:[-_]?id)?(?:[=/&#?]|$)/i.test(location.pathname+location.search+location.hash);
   let dirty=false;
   function record(){
     const now=Date.now();
     for(const h of list){
-      if(applies(h) && find(h.name)){
-        if(!seen[h.name]||now-seen[h.name]>60000){seen[h.name]=now;dirty=true}
+      if((!seen[h.name]||now-seen[h.name]>60000) && applies(h) && find(h.name)){
+        seen[h.name]=now;dirty=true
       }
     }
     if(dirty){dirty=false;try{localStorage.setItem(key,JSON.stringify(seen))}catch{}}
@@ -74,17 +80,17 @@
     frame=0;
     const changes=pending;pending=[];
     for(const run of subscribers){try{run(changes)}catch(e){console.warn('Furrow observer',e)}}
-    clearTimeout(recordTimer);recordTimer=setTimeout(record,1500);
+    if(!recordTimer)recordTimer=setTimeout(()=>{recordTimer=0;record()},1500);
   }
   function start(){
     new MutationObserver(changes=>{
       pending.push(...changes);
       // requestAnimationFrame pauses while the window is hidden or minimised.
       if(!frame)frame=document.hidden?setTimeout(flush,250):requestAnimationFrame(flush);
-    }).observe(document.body,{childList:true,subtree:true});
+    }).observe(document.body,{childList:true,subtree:true,attributeFilter:['src','srcset','href']});
   }
   if(document.body)start();else document.addEventListener('DOMContentLoaded',start,{once:true});
 
-  window.frHooks={list,find,all,health,applies:name=>byName.has(name)&&applies(byName.get(name)),
+  window.frHooks={party,list,find,all,health,applies:name=>byName.has(name)&&applies(byName.get(name)),
     observe(run){subscribers.add(run);return ()=>subscribers.delete(run)}};
 })();

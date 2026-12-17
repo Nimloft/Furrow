@@ -51,6 +51,12 @@ SolidCompression=yes
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
 
+Type: files; Name: "{app}\libmpv-2.dll"
+Type: files; Name: "{app}\vulkan-1.dll"
+Type: files; Name: "{app}\VulkanRT-License.txt"
+Type: files; Name: "{app}\LICENSE-mpv-GPL.txt"
+Type: files; Name: "{app}\Copyright-mpv.txt"
+
 [Files]
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

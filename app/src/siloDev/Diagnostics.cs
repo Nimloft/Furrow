@@ -113,7 +113,7 @@ namespace Furrow.SiloDev
             catch(Exception e){Log("Integration health failed: "+e);states=null;}
             if(IsDisposed)return;
             if(states==null){
-                MessageBox.Show(this,"Open a Silo page first. Integration health reads the page Furrow is showing.",AppName);
+                DesktopPrompt(this,"Open a Silo page first. Integration health reads the page Furrow is showing.",AppName);
                 return;
             }
             var missing=states.Where(h=>h.found==false && !h.optional).Select(h=>h.name).ToList();
@@ -121,21 +121,33 @@ namespace Furrow.SiloDev
             var dialog=new Form{Text="Furrow   |   Integration health",BackColor=BackColor,ForeColor=ForeColor,Font=Font,
                 Width=Math.Min(1100,Width),Height=Math.Min(640,Height),StartPosition=FormStartPosition.CenterParent,
                 MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,KeyPreview=true};
+            var content=DialogContent(dialog);
             var intro=new Label{Dock=DockStyle.Top,Height=64,Padding=new Padding(14,10,14,0),
                 Text="Furrow relies on these parts of Silo's web client. \"Missing here\" on the page that should have it "+
                      "means a Silo update changed it and the feature may not work until Furrow is updated."};
             var list=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,HeaderStyle=ColumnHeaderStyle.Nonclickable,
                 BackColor=BackColor,ForeColor=ForeColor,BorderStyle=BorderStyle.None};
             list.Columns.Add("Hook",170);list.Columns.Add("Used by",440);list.Columns.Add("This page",150);list.Columns.Add("Last seen",180);
+            list.SizeChanged+=delegate{
+                list.Columns[3].Width=Math.Max(180,list.ClientSize.Width-list.Columns[0].Width-list.Columns[1].Width-list.Columns[2].Width);
+            };
+            DarkScroll(list);
+            list.OwnerDraw=true;
+            list.DrawColumnHeader+=(s,e)=>{
+                using(var brush=new System.Drawing.SolidBrush(RGB(Palette.Raised)))e.Graphics.FillRectangle(brush,e.Bounds);
+                TextRenderer.DrawText(e.Graphics,e.Header.Text,Font,e.Bounds,RGB(Palette.Muted),
+                    TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+            };
+            list.DrawItem+=(s,e)=>e.DrawDefault=true;
+            list.DrawSubItem+=(s,e)=>e.DrawDefault=true;
             foreach(var h in states.OrderBy(h=>h.found==false&&!h.optional?0:1).ThenBy(h=>h.name)){
                 var row=new ListViewItem(new[]{h.name,h.feature,Status(h),Seen(h.lastSeen)});
                 if(h.found==false && !h.optional)row.ForeColor=System.Drawing.Color.FromArgb(255,150,130);
                 list.Items.Add(row);
             }
-            var close=new Button{Text="Close",Dock=DockStyle.Bottom,Height=44,FlatStyle=FlatStyle.Flat};
-            close.Click+=delegate{dialog.Close();};
-            dialog.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)dialog.Close();};
-            dialog.Controls.AddRange(new Control[]{list,intro,close});
+            var close=ShelfButton("Close",dialog.Close);
+            close.Dock=DockStyle.Bottom;
+            content.Controls.AddRange(new Control[]{list,intro,close});
             using(dialog)dialog.ShowDialog(this);
         }
 
@@ -147,9 +159,9 @@ namespace Furrow.SiloDev
             catch(Exception){text.AppendLine("WebView2 unavailable");}
             text.AppendLine("Server: "+(server==null?"not set":server.Scheme+(Omega(server)?" · Omega":"")));
             text.AppendLine("Page: "+(web.CoreWebView2==null||server==null?"none":Regex.Replace(ItemlessPath(web.CoreWebView2.Source),@"/[^/]*\d[^/]*","/…")));
-            text.AppendLine("Theme: "+(themed?Palette.Name:"Silo")+" · zoom "+zoom+"% · player "+(preferMpv?"mpv":"web")+
-                (reduceMotion?" · reduce motion":"")+(customHome?"":" · stock home"));
-            text.AppendLine("Playback: "+(mpv!=IntPtr.Zero?"mpv":watchPage!=null?"web":"idle")+" · downloads "+(working?"running":"idle"));
+            text.AppendLine("Theme: "+(themed?Palette.Name:"Silo")+" · zoom "+zoom+"% · player "+"Silo Web"+
+                (reduceMotion?" · reduce motion":""));
+            text.AppendLine("Playback: "+(localView!=null?"offline":watchPage!=null?"web":"idle")+" · downloads "+(working?"running":"idle"));
             var crashes=CrashReports(home);
             text.AppendLine("WebView2 crash reports: "+crashes.Length+(crashes.Length>0?" · latest "+crashes[0].LastWriteTime.ToString("yyyy-MM-dd HH:mm"):""));
             try{
@@ -171,10 +183,10 @@ namespace Furrow.SiloDev
             if(IsDisposed)return;
             try{
                 Clipboard.SetText(Redact(text.ToString()));
-                MessageBox.Show(this,"Diagnostics copied. Paste them into a Furrow issue.\n\nThey include versions, settings, integration health and the recent log, "+
+                DesktopPrompt(this,"Diagnostics copied. Paste them into a Furrow issue.\n\nThey include versions, settings, integration health and the recent log, "+
                     "with server addresses, signed links and tokens removed. Review before posting.",AppName);
             }catch(System.Runtime.InteropServices.ExternalException){
-                MessageBox.Show(this,"The clipboard is busy. Try again.",AppName);
+                DesktopPrompt(this,"The clipboard is busy. Try again.",AppName);
             }
         }
 
@@ -187,7 +199,7 @@ namespace Furrow.SiloDev
             try{
                 Directory.CreateDirectory(logFolder);
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe","\""+logFolder+"\""){UseShellExecute=false});
-            }catch(Exception e){MessageBox.Show(this,"Could not open the log folder.\n"+e.Message,AppName);}
+            }catch(Exception e){DesktopPrompt(this,"Could not open the log folder.\n"+e.Message,AppName);}
         }
     }
 }
