@@ -8,21 +8,17 @@ import kotlin.test.assertTrue
 class SplashTimelineTest {
     private val t = SplashTimeline(introMs = 1600, fadeMs = 450, minimumVisibleMs = 0)
 
-    @Test fun startsInvisibleAndSoftThenBrightensByTheEndOfTheIntro() {
-        val start = t.frame(0, readyAtMs = null)
-        assertEquals(0f, start.logoAlpha)
-        assertTrue(start.brightness < 0.9f)
-        val end = t.frame(1600, readyAtMs = null)
-        assertEquals(1f, end.logoAlpha)
-        assertEquals(1f, end.brightness)
+    @Test fun drawsTheFurrowsDuringTheIntro() {
+        assertEquals(0f, t.frame(0, null).progress)
+        assertEquals(0.5f, t.frame(800, null).progress)
+        assertEquals(1f, t.frame(1600, null).progress)
     }
 
-    @Test fun neverFinishesWhileTheAppIsLoadingAndTheAmberGlowBreathes() {
-        val frames = (2000L..9000L step 100).map { t.frame(it, readyAtMs = null) }
-        assertTrue(frames.none { it.finished })
-        assertTrue(frames.all { it.screenAlpha == 1f })
-        assertTrue(frames.all { it.amber in 0f..1f })
-        assertTrue(frames.maxOf { it.amber } - frames.minOf { it.amber } > 0.3f, "glow should pulse")
+    @Test fun holdsTheCompleteLogoWhileLoading() {
+        val end = t.frame(1600, null)
+        assertFalse(end.finished)
+        assertEquals(1f, end.screenAlpha)
+        for (time in 2000L..9000L step 100) assertEquals(end, t.frame(time, null))
     }
 
     @Test fun aFastStartStillPlaysTheIntroThenFadesOut() {
@@ -48,7 +44,7 @@ class SplashTimelineTest {
 
     @Test fun theDefaultSplashStaysFullyVisibleForASecondAndAHalfEvenWhenReadyImmediately() {
         val d = SplashTimeline()
-        assertEquals(1f, d.frame(900, readyAtMs = 100).logoAlpha, "the intro still completes")
+        assertEquals(1f, d.frame(900, readyAtMs = 100).progress, "the intro still completes")
         for (elapsed in listOf(900L, 1250L, 1499L, 1500L)) {
             val frame = d.frame(elapsed, readyAtMs = 100)
             assertFalse(frame.finished, "must stay visible at $elapsed ms")
@@ -66,11 +62,5 @@ class SplashTimelineTest {
         assertEquals(1f, d.frame(9000, readyAtMs = 9000).screenAlpha)
         assertFalse(d.frame(9349, readyAtMs = 9000).finished)
         assertTrue(d.frame(9350, readyAtMs = 9000).finished)
-    }
-
-    @Test fun theLogoGrowsAsTheSplashFadesIntoTheApp() {
-        val atStart = t.frame(1600, readyAtMs = 0).scale
-        val midFade = t.frame(1600 + 225, readyAtMs = 0).scale
-        assertTrue(midFade > atStart, "scale $atStart -> $midFade")
     }
 }

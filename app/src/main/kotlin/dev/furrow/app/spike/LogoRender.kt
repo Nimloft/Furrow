@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.drawscope.translate
 import dev.furrow.app.splash.SplashArt
 import dev.furrow.app.splash.SplashTimeline
 import dev.furrow.app.ui.FurrowLogo
@@ -33,7 +31,7 @@ import javax.imageio.metadata.IIOMetadataNode
 
 /**
  * `./gradlew :app:runLogoRender --args=DIR` writes every branding image from [FurrowLogo]:
- * the amber logo on black (`logo-1440.png`), the app icon at each size (`icon-*.png`), the Windows
+ * the transparent Headland mark (`logo-1440.png`), the app icon at each size (`icon-*.png`), the Windows
  * icon (`furrow.ico`) and the README's startup animation (`splash.gif`).
  */
 fun main(args: Array<String>) {
@@ -44,20 +42,13 @@ fun main(args: Array<String>) {
     }
 
     File(out, "logo-1440.png").writeBytes(render(1440) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            // Same placement as the design frame: the path is drawn in 1440 units.
-            Canvas(Modifier.fillMaxSize()) {
-                val b = FurrowLogo.bounds
-                val p = FurrowLogo.path(androidx.compose.ui.geometry.Size(b.width, b.height))
-                translate(b.left, b.top) { drawPath(p, dev.furrow.app.ui.Furrow.Amber) }
-            }
-        }
+        Canvas(Modifier.fillMaxSize()) { FurrowLogo.draw(this) }
     })
 
     val icons = listOf(512, 256, 128, 64, 48, 32, 24, 16).associateWith { s ->
         render(s) {
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape((s * LogoIcon.CornerFraction).dp)).background(LogoIcon.Tile).padding((s * LogoIcon.InsetFraction).dp)) {
-                Canvas(Modifier.fillMaxSize()) { drawPath(FurrowLogo.path(size), LogoIcon.Mark) }
+                Canvas(Modifier.fillMaxSize()) { FurrowLogo.draw(this, LogoIcon.Mark) }
             }
         }
     }
@@ -83,7 +74,7 @@ private fun ico(images: Map<Int, ByteArray>): ByteArray {
     return ByteArrayOutputStream().apply { write(header.array()); sorted.values.forEach(::write) }.toByteArray()
 }
 
-/** The startup animation, as the app plays it, ending in its fade to the app (here black). */
+/** The startup animation, as the app plays it, on the brand background. */
 private fun splashGif(render: (Int, Int, @androidx.compose.runtime.Composable () -> Unit) -> ByteArray): ByteArray {
     val width = 720
     val height = 405
@@ -93,7 +84,7 @@ private fun splashGif(render: (Int, Int, @androidx.compose.runtime.Composable ()
     val frames = generateSequence(0L) { it + stepMs }
         .map { it to timeline.frame(it, readyAt) }
         .takeWhile { (_, f) -> !f.finished }
-        .map { (_, f) -> render(width, height) { Box(Modifier.fillMaxSize().background(Color.Black)) { SplashArt(f, Modifier.fillMaxSize()) } } }
+        .map { (_, f) -> render(width, height) { Box(Modifier.fillMaxSize().background(FurrowLogo.Lime)) { SplashArt(f, Modifier.fillMaxSize()) } } }
         .map { ImageIO.read(ByteArrayInputStream(it)).let { img -> BufferedImage(width, height, BufferedImage.TYPE_INT_RGB).apply { graphics.drawImage(img, 0, 0, null) } } }
         .toList()
 
@@ -113,7 +104,7 @@ private fun splashGif(render: (Int, Int, @androidx.compose.runtime.Composable ()
                 setAttribute("disposalMethod", "none")
                 setAttribute("userInputFlag", "FALSE")
                 setAttribute("transparentColorFlag", "FALSE")
-                // Hold the last (black) frame a moment before the loop starts again.
+                // Hold the last frame a moment before the loop starts again.
                 setAttribute("delayTime", (if (i == frames.lastIndex) 100 else stepMs / 10).toString())
                 setAttribute("transparentColorIndex", "0")
             }

@@ -14,10 +14,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The mark on its own, in [color] (Furrow's amber by default). */
 @Composable
-fun FurrowMark(modifier: Modifier = Modifier, color: Color = Furrow.Amber) {
-    Canvas(modifier) { drawPath(FurrowLogo.path(size), color) }
+fun FurrowMark(modifier: Modifier = Modifier, color: Color = FurrowLogo.Lime) {
+    Canvas(modifier) { FurrowLogo.draw(this, color) }
 }
 
 /** The mark beside the name, as the sidebar shows it. */
@@ -25,6 +24,6 @@ fun FurrowMark(modifier: Modifier = Modifier, color: Color = Furrow.Amber) {
 fun FurrowWordmark(modifier: Modifier = Modifier, markSize: Dp = 30.dp) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FurrowMark(Modifier.size(markSize))
-        Text("FURROW", color = Furrow.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp, maxLines = 1)
+        Text("Furrow", color = Furrow.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, maxLines = 1)
     }
 }

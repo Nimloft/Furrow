@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Furrow • Choose four themes</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#131516;color:#faf9f4;font:16px 'Segoe UI',sans-serif}main,header>div{width:min(94%,1800px);margin:auto}header{position:sticky;top:0;background:#131516f7;border-bottom:1px solid #363838;z-index:2}header>div,footer,.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 0}h1{font-size:22px;margin:0 auto 0 0}button{font:inherit;font-weight:600;color:inherit;background:#25282a;border:1px solid #44484a;border-radius:9px;padding:9px 15px;cursor:pointer}button:hover,button:focus-visible{border-color:#c4f69a}button:disabled{opacity:.45;cursor:default}.on{background:#c4f69a;color:#12200f}p{color:#bfc4c4;margin:6px 0 16px}#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}article{min-width:0}svg{display:block;width:100%;height:auto}.scene{display:block;width:100%;padding:0;overflow:hidden;border-radius:12px;cursor:zoom-in}strong{font-size:21px;margin-right:auto}dialog{width:min(98vw,155vh);max-width:none;background:#131516;border:0;color:white;padding:10px;border-radius:12px}dialog::backdrop{background:#050608ed}#summary{color:#c4f69a}footer{padding-bottom:2px}@media(max-width:950px){#grid{grid-template-columns:1fr}button{font-size:14px;padding:7px}header>div{gap:5px}h1{font-size:17px}strong{font-size:17px}}
+</style>
+<header><div><h1>Furrow / Theme shortlist</h1><span id="summary"></span><button id="filter">Compare picks</button><button id="copy" disabled>Copy choices</button></div></header>
+<main><p style="margin:22px 0">Open a screen to enlarge it. Use ← and → to compare. Pick four, mark one default, then paste your choices in chat. Setting a default also picks it.</p><section id="grid"></section></main>
+<dialog><div id="large"></div><div class="tools"><button id="prev">← Previous</button><button id="next">Next →</button><button id="close">Close</button></div></dialog>
+<script>
+const names=['Meridian','Broadside','Switchboard','Lantern','Press Play','Orbit','Index','Postcard','Signal','Marquee']
+const notes=[
+'Full-screen scenery with a low, floating strip of unfinished titles.',
+'A cream film journal with a masthead, editorial columns and numbered entries.',
+'A fixed navigation rail, compact watch queue and large preview for the focused film.',
+'A Japanese print-inspired layout with a tall framed poster and vertical title list.',
+'A bold console dashboard with oversized tiles and a dedicated resume panel.',
+'An arched central carousel with neighbouring posters and a bottom navigation dock.',
+'A keyboard-friendly library table with a persistent preview and progress by title.',
+'A light travel album with overlapping prints, handwritten captions and soft edges.',
+'A broadcast guide that lays out your evening by finish time. Scheduling is a proposed feature.',
+'A theatre programme with a centred title, panoramic stage and ticket-shaped controls.']
+const titles=['Afterlight','The Crossing','Night Shift','High Water','Ember','Outpost','Still North','Mirage']
+const colors=['10223b 517897 f8a980 ffe6bc 17263e','202236 ca6655 f7bc63 fff4b5 381e31','120e32 664495 e34786 72ebff 171531','073453 329baf bfe7d0 fff6cd 0a3849','53152e df3e2d f59336 ffe2a0 341220','2b2443 716598 fcd8ab ffd290 272039','172e3b 51968e a8d9af fff9ea 0c2930','72395e e6776c ffc791 fcf1ac 46243b']
+const sans='Segoe UI,Arial,sans-serif',serif='Georgia,serif',mono='Consolas,monospace',heavy='Impact,Arial Black,sans-serif'
+function scene(n,prefix='t'){
+let s='',uid=0,seed=135,rand=()=>((seed=seed*16807%2147483647)/2147483647)
+const [bg,fg,key,dim]=['09121d ffffff f6c88b bbc9d7','f4eedf 242322 b1371f 675f56','111719 f2faf8 adff58 a6b9b4','211c1b f8edd6 f18560 c1ada0','21204b fffbf2 ffe24c c3c2ef','20182b fff4fc e7bafa cdb6db','10141c eaf3ff 70c3ff a0aec4','eae9df 213c35 186857 546961','111015 f7f5ee ff603c bdb9bb','200e17 fbe9c1 e9b960 cea991'][n].split(' ').map(x=>'#'+x)
+const add=v=>s+=v, id=()=> prefix+n+'x'+uid++,rect=(x,y,w,h,c,r=0)=>add(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" rx="${r}"/>`),
+txt=(x,y,v,size=22,c=fg,weight=500,font=sans,align='start',space=0)=>add(`<text style="white-space:pre" x="${x}" y="${y}" fill="${c}" font-size="${size}" font-weight="${weight}" font-family="${font}" text-anchor="${align}" letter-spacing="${space}">${v}</text>`),
+line=(x,y,w,c=dim)=>rect(x,y,w,1,c),circle=(x,y,r,c)=>add(`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`),
+path=(d,c)=>add(`<path d="${d}" fill="${c}"/>`)
+function gradient(a,b,c,h=false){
+let g=id();add(`<linearGradient id="${g}" x2="${h?1:0}" y2="${h?0:1}"><stop stop-color="${a}"/><stop offset=".57" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`);return 'url(#'+g+')'}
+function art(i,x,y,w,h,r=0){
+let k=id(),[a,b,c,d,e]=colors[i].split(' ').map(v=>'#'+v)
+seed=75+i
+add(`<clipPath id="${k}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/></clipPath><g clip-path="url(#${k})"><svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 800 450" preserveAspectRatio="none">`)
+rect(0,0,800,450,gradient(a,b,c));rect(0,0,800,320,gradient(a,b,c))
+for(let j=0;j<95;j++)circle(rand()*800,rand()*175,rand()*1.1,'#ffffff99')
+let cx=[569,350,465,357,515,385,420,375][i]
+add(`<g transform="translate(${cx} 174) scale(${Math.min(1,800*h/(450*w))} ${Math.min(1,450*w/(800*h))})">`)
+circle(0,0,111,d+'18');circle(0,0,99,d+'22');circle(0,0,87,gradient(d,c,d))
+if(!i||i===5)add(`<ellipse rx="169" ry="17" transform="rotate(-23)" stroke="${d}" fill="none" opacity=".65" stroke-width="2"/>`)
+add('</g>')
+for(let j=0;j<23;j++)rect(rand()*800,195+rand()*93,rand()*155,rand()*3,d+'45')
+for(let j=0;j<3;j++){
+let p='M0 450'
+for(let z=0;z<=820;z+=10)p+=' L'+z+' '+(228+j*42+Math.sin(z/52+j*4)*23+Math.cos(z/94)*32+rand()*15)
+path(p+' V450Z',[b+'bb',a+'99',e][j])}
+if([2,5].includes(i))for(let j=0;j<34;j++){
+let z=j*25,t=110+rand()*200;rect(z,t,28,450-t,e);rect(z+8,t-21,2,22,e)
+for(let l=0;l<10;l++)rect(z+4,t+8+l*12,rand()*18,3,rand()>.55?d:b)}
+if([0,1,3,6].includes(i)){
+rect(0,323,800,127,gradient(b,e,a))
+for(let j=0;j<145;j++)rect(rand()*800,324+rand()*125,rand()*69,rand()*2,d+'56')
+for(let j=0;j<55;j++)rect(cx-50+rand()*75,325+rand()*100,rand()*48,1.6,d+'99')
+if(i===1)path('M0 289H800V295H0ZM214 218H224V359H214ZM579 218H589V359H579ZM0 279Q126 279 219 218Q403 351 584 218Q680 278 800 279V283Q680 283 584 224Q403 358 219 224Q126 284 0 283Z',e)
+}
+path('M0 364L105 389L219 376L327 427L449 400L501 389L560 389L598 377L650 365L800 326V450H0Z',e)
+if([0,4,6].includes(i)){
+for(let j=0;j<45;j++){let z=674+rand()*130,t=rand()*137;path(`M${z} ${376-t}l${-t*.18} ${t}h${t*.36}Z`,e)}
+circle(536,335,6,e);path('M530 341L541 341L548 369L542 368L543 391H538L535 371L532 391H527L529 367H523Z',e);path('M530 341L541 341L544 358L526 356Z','#fd753c')}
+add('</svg></g>')}
+const logo=(x=55,y=60,f=sans)=>{for(let j=0;j<3;j++)path(`M${x+j*10} ${y}l9 -27h7l-9 27Z`,key);txt(x+47,y,'Furrow',32,fg,750,f)}
+function nav(y=58){logo(50,y);['Home','Browse','Tonight’s pick','Cinema','Customise'].forEach((v,j)=>txt([385,508,657,875,1017][j],y,v,22,j?fg:key,600));txt(1380,y,'20:14   ◉',23,fg,600,sans,'end')}
+function btn(x,y,w,v,r=28,col=key,ink=bg){rect(x,y,w,56,col,r);txt(x+w/2,y+36,v,21,ink,700,sans,'middle')}
+function row(x,y,w,count,h,r=10,start=1){
+let u=(w+20)/count
+for(let j=0;j<count;j++){let z=x+j*u,i=(start+j)%8;art(i,z,y,u-20,h,r);rect(z,y+h-5,(u-20)*[.6,.35,.8,.23,.48,.65][j],5,key);txt(z,y+h+32,titles[i],22,fg,650)}}
+const mid=(y,v,size,c=fg,f=serif)=>txt(720,y,v,size,c,500,f,'middle')
+const meta='2026   ·   1h 48m   ·   Sci-fi'
+rect(0,0,1440,810,bg)
+switch(n){
+case 0:
+ art(0,0,0,1440,810);rect(0,0,1440,810,gradient(bg+'ee',bg+'22',bg+'00',true));rect(0,300,1440,510,gradient(bg+'00',bg+'cc',bg));nav()
+ txt(65,230,'F I L M    S P O T L I G H T',18,key,700);txt(57,343,'Afterlight',106,fg,500,serif);txt(65,395,meta,25)
+ btn(65,436,153,'▶  Play');btn(236,436,144,'Details',28,'#ffffff29',fg)
+ txt(65,570,'Continue watching',28,fg,700);txt(1370,570,'‹     01 / 08     ›',22,fg,600,sans,'end');row(65,594,1310,5,136);break
+case 1:
+ txt(46,91,'Furrow',81,fg,700,serif);txt(424,77,'HOME   /   BROWSE   /   TONIGHT’S PICK   /   CINEMA   /   CUSTOMISE',19,fg,700,mono);txt(1386,77,'Nº  016',22,key,700,mono,'end')
+ rect(48,112,1344,5,fg);line(48,122,1344,fg);art(0,48,149,843,392)
+ txt(927,176,'THE FEATURE',20,key,700,mono,'start',3);txt(922,278,'Afterlight',91,fg,500,serif);txt(927,329,meta,23,dim);txt(927,390,'A lost transmission draws a pilot',27,fg,400,serif);txt(927,426,'back to an abandoned moon.',27,fg,400,serif);btn(927,485,182,'▶  Play film',0,key,bg);txt(1144,522,'Details  ↗',23)
+ line(48,570,1344,fg);txt(48,613,'Continue watching',32,fg,700,serif)
+ for(let j=0;j<3;j++){let x=48+j*458;art(j+1,x,640,175,126);txt(x+199,662,'0'+(j+1),19,key,700,mono);txt(x+199,708,titles[j+1],28,fg,700,serif);txt(x+199,752,[24,17,35][j]+' min left',20,dim)}break
+case 2:
+ rect(0,0,255,810,'#1e2729');logo(28,65)
+ ;['Home','Browse','Tonight’s pick','Cinema','Customise'].forEach((v,j)=>{if(!j)rect(15,131,224,58,key,9);txt(34,168+76*j,'0'+(j+1),17,j?key:bg,600,mono);txt(75,168+76*j,v,21,j?fg:bg,700)})
+ txt(34,755,'●  ONLINE',19,key,600,mono);art(0,287,33,1118,445,18);rect(287,33,1118,445,gradient(bg+'ee',bg+'33',bg+'00',true),18)
+ txt(329,177,'FEATURED   /   01',20,key,600,mono);txt(324,267,'Afterlight',79,fg,750);txt(329,316,meta,23);btn(329,366,145,'▶  Play',8);btn(490,366,145,'Details',8,'#304044',fg)
+ txt(287,545,'Continue watching',29,fg,700);row(287,570,1118,4,157,7);break
+case 3:
+ nav();line(50,93,1340);rect(54,130,425,626,key);rect(56,132,421,622,bg);art(0,68,144,397,596)
+ txt(516,177,'01   /   08',21,key,600,mono);txt(510,298,'Afterlight',89,fg,500,serif);txt(516,353,meta,23,dim);txt(516,436,'A lost transmission draws',28,fg,400,serif);txt(516,478,'a pilot back to an',28,fg,400,serif);txt(516,520,'abandoned moon.',28,fg,400,serif)
+ btn(516,658,150,'▶  Play',2);txt(704,694,'Details   →',22)
+ rect(954,130,1,624,dim);txt(997,162,'Continue watching',28,fg,500,serif)
+ for(let j=0;j<4;j++){let y=205+j*143;art(j+1,997,y,130,108,54);txt(1154,y+45,titles[j+1],26,fg,500,serif);txt(1154,y+81,[24,17,35,8][j]+' min left',19,key)}break
+case 4:
+ nav();rect(43,106,858,411,'#8675ff',33);art(0,53,116,838,391,25);rect(53,116,838,391,gradient(bg+'00',bg+'44',bg),25)
+ txt(82,390,'AFTERLIGHT',80,fg,400,heavy);btn(86,417,163,'▶  PLAY',15);txt(281,454,'DETAILS  +',22,fg,800)
+ rect(923,106,473,411,key,33);txt(956,162,'JUMP BACK IN   ↗',32,bg,900);art(1,954,192,410,195,16);txt(955,437,'The Crossing',31,bg,800);txt(955,477,'24 min left',23,bg);rect(1123,462,231,10,'#d2ac2b',5);rect(1123,462,161,10,bg,5)
+ ;['Night Shift','High Water','Ember'].forEach((v,j)=>{let x=44+457*j;rect(x,541,438,229,['#fd98be','#84eae4','#c3a9ff'][j],25);art(j+2,x+11,552,416,148,18);txt(x+25,746,v,27,bg,800);txt(x+373,746,'▶',26,bg)});break
+case 5:
+ rect(0,0,1440,810,gradient('#50385e',bg,'#130f1e'));logo();mid(67,'T O N I G H T ’ S   P I C K',20,key,sans);txt(1302,60,'20:14',23)
+ ;[6,1,0,3,4].forEach((i,j)=>{let w=[207,245,390,245,207][j],x=[-5,235,525,960,1238][j],y=[201,149,97,149,201][j];art(i,x,y,w,536-y,w/2);if(i){rect(x,y,w,536-y,bg+'55',w/2);txt(x+w/2,573,titles[i],22,dim,500,serif,'middle')}})
+ mid(617,'Afterlight',73);mid(661,meta,21,dim,sans);btn(622,686,196,'▶  Play film');txt(842,722,'Details',21)
+ mid(789,'Home          Browse          Tonight’s pick          Cinema          Customise',21,key,sans);break
+case 6:
+ nav();line(50,97,1340);txt(50,165,'Library',45,fg,700);txt(620,161,'08 TITLES    ↓ A–Z',19,key,600,mono)
+ ;['TITLE','YEAR','RUNTIME','PROGRESS'].forEach((v,j)=>txt([73,365,471,632][j],221,v,18,dim,600,mono))
+ ;[0,4,3,7,2,5,6,1].forEach((i,j)=>{let y=242+65*j;if(!j)rect(50,y,754,61,key,4);txt(73,y+39,titles[i],24,j?fg:bg,600);txt(365,y+39,2026-i,21,j?dim:bg,500,mono);txt(471,y+39,[108,93,118,85,123,94,135,91][i]+' min',21,j?dim:bg,500,mono);if(i>0&&i<5){rect(634,y+28,124,6,'#394350');rect(634,y+28,[0,91,106,87,111][i],6,key)}else txt(634,y+39,'Unwatched',19,j?dim:bg);line(50,y+62,754,'#2b3542')})
+ art(0,845,130,545,332,6);txt(845,544,'Afterlight',60,fg,700);txt(845,591,meta,24,key);txt(845,645,'A pilot returns to an abandoned moon.',23,dim);btn(845,699,162,'▶  Play',5);txt(1042,736,'Details   ↗',22);break
+case 7:
+ nav();rect(53,117,1327,372,'#d6ddce',40);txt(95,195,'FEATURED FILM',18,key,800,sans,'start',3);txt(89,296,'Afterlight',86,fg,500,serif);txt(95,347,meta,24,dim);btn(95,390,150,'▶  Play',30,key,'white');txt(284,426,'Details  →',22)
+ add('<g transform="rotate(3 1020 306)">');rect(655,105,692,399,'#fffdf6',10);art(0,671,121,660,330,4);txt(693,484,'Afterlight   /   2026',22,fg,500,'Segoe Print,Georgia');add('</g>')
+ txt(53,561,'Continue watching',34,fg,600,serif);row(53,585,1334,4,144,26);break
+case 8:
+ nav();rect(0,101,1440,350,'#242228');art(0,0,101,714,350);txt(756,159,'●   START NOW     /     FINISH 22:02',21,key,700,mono);txt(750,269,'AFTERLIGHT',91,fg,400,heavy);txt(756,321,meta,23);btn(756,357,162,'▶  PLAY',0);txt(959,393,'DETAILS  →',21)
+ txt(46,511,'EVENING GUIDE',27,fg,800);[0,1,2,3].forEach(j=>txt(246+284*j,555,(20+j)+':14',19,dim,600,mono))
+ ;['Sci-fi','Drama','Thriller'].forEach((v,j)=>{let y=573+j*72;txt(46,y+40,v,23,fg,600);let x=246;[[0,5,6],[1,7,3],[2,4,1]][j].forEach((i,k)=>{let w=[108,93,118,85,123,94,135,91][i]*284/60;rect(x,y,w-6,64,j+k?'#302e35':key,4);if(x<1300)txt(x+18,y+41,titles[i],22,j+k?fg:bg,650);x+=w})});rect(239,537,3,249,key);break
+case 9:
+ nav();line(52,94,1336,key);line(52,100,1336,key);art(0,52,123,1336,333);rect(52,123,1336,333,bg+'66');mid(192,'✦    F E A T U R E   P R E S E N T A T I O N    ✦',19,fg,sans);mid(316,'AFTERLIGHT',103);mid(370,meta,23,fg,sans)
+ ;['▶   PLAY','DETAILS'].forEach((v,j)=>{let x=500+j*229;btn(x,425,211,v,2,j?fg:key);for(let z of [x,x+211])circle(z,453,9,bg)})
+ line(52,542,470,key);mid(551,'Continue watching',32);line(918,542,470,key);row(52,583,1336,5,143,0);break
+}
+return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${names[n]} home concept" viewBox="0 0 1440 810">${s}</svg>`
+}
+const $=id=>document.getElementById(id),dialog=document.querySelector('dialog')
+let picks=[],primary=-1,index=0,filtered=false
+try{const saved=JSON.parse(localStorage.furrowDesign1);picks=saved.picks;primary=saved.primary}catch{}
+const label=i=>String(i+1).padStart(2,'0')+' '+names[i]
+function card(i,big=false){
+const picked=picks.includes(i)
+return `<article>${big?scene(i,'zoom'):`<button class="scene" aria-label="Enlarge ${names[i]}" onclick="openScene(${i})">${scene(i)}</button>`}
+<footer><strong>${label(i)}</strong><button class="${picked?'on':''}" onclick="togglePick(${i})" ${!picked&&picks.length===4?'disabled':''}>${picked?'✓ Picked':'+ Pick'}</button>
+<button class="${primary===i?'on':''}" onclick="makeDefault(${i})" ${!picked&&picks.length===4?'disabled':''}>${primary===i?'★ Default':'Set default'}</button></footer><p>${notes[i]}</p></article>`}
+function visible(){return names.map((_,i)=>i).filter(i=>!filtered||picks.includes(i))}
+function render(){
+ if(!picks.length)filtered=false
+ $('summary').textContent=picks.length+' / 4 picked'+(primary>=0?' · '+names[primary]+' default':' · Choose a default')
+ $('filter').disabled=!picks.length;$('filter').textContent=filtered?'Show all':'Compare picks'
+ $('copy').disabled=picks.length!==4||primary===-1;$('copy').textContent='Copy choices'
+ $('grid').innerHTML=visible().map(i=>card(i)).join('')
+ if(dialog.open)openScene(index)
+ try{localStorage.furrowDesign1=JSON.stringify({picks,primary})}catch{}
+}
+function togglePick(i){
+ if(picks.includes(i)){picks=picks.filter(j=>j!==i);if(primary===i)primary=-1}
+ else if(picks.length<4)picks.push(i)
+ render()
+}
+function makeDefault(i){if(!picks.includes(i)){if(picks.length>=4)return;picks.push(i)}primary=i;render()}
+function openScene(i){index=i;$('large').innerHTML=card(i,true);if(!dialog.open)dialog.showModal()}
+function step(d){const a=visible();openScene(a[(a.indexOf(index)+d+a.length)%a.length])}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('close').onclick=()=>dialog.close()
+dialog.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}}
+$('filter').onclick=()=>{filtered=!filtered;render();window.scrollTo(0,0)}
+$('copy').onclick=async()=>{let v='Build '+picks.map(label).join(', ')+'. Default is '+label(primary)+'.'
+try{await navigator.clipboard.writeText(v);$('copy').textContent='Copied'}catch{prompt('Copy your choices',v)}}
+render()
+</script></html>
+
+

@@ -24,7 +24,7 @@ import dev.furrow.app.ui.FurrowLogo
 fun MpvMissingScreen(problem: MpvProblem) {
     Box(Modifier.fillMaxSize().background(Furrow.Black), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 900.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Canvas(Modifier.size(140.dp)) { drawPath(FurrowLogo.path(size), Color.White) }
+            Canvas(Modifier.size(140.dp)) { FurrowLogo.draw(this, FurrowLogo.Lime) }
             Text(problem.title, color = Furrow.Text, fontSize = 40.sp, fontWeight = FontWeight.SemiBold)
             Text(problem.body, color = Furrow.Text2, fontSize = 22.sp, textAlign = TextAlign.Center)
             Text("Install it, then start Furrow again:", color = Furrow.Text2, fontSize = 20.sp)

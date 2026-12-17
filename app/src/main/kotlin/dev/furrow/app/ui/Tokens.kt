@@ -14,16 +14,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-/** Furrow's design tokens (spec §5): OLED black, near-white text, Silo's amber accent. */
+/** The Windows shell passes six RGB values to its child. Standalone builds retain their own defaults. */
 object Furrow {
-    val Black = Color(0xFF000000)
-    val Surface = Color(0xFF0A0A0A)
-    val Elevated = Color(0xFF15171C)
-    val Text = Color(0xFFEDEDED)
-    val Text2 = Color(0xFFEDEDED).copy(alpha = 0.60f)
-    val Text3 = Color(0xFFEDEDED).copy(alpha = 0.38f)
-    val Hairline = Color.White.copy(alpha = 0.12f)
-    val Amber = Color(0xFFE8B86E)
+    private val palette = System.getenv("FURROW_THEME_RGB")?.split(",")
+        ?.takeIf { it.size == 6 && it.all { rgb -> rgb.matches(Regex("#[0-9a-fA-F]{6}")) } }
+        ?.map { Color(0xFF000000L or it.drop(1).toLong(16)) }
+    val Black = palette?.get(0) ?: Color(0xFF000000)
+    val Surface = palette?.get(1) ?: Color(0xFF0A0A0A)
+    val Elevated = palette?.get(2) ?: Color(0xFF15171C)
+    val Text = palette?.get(3) ?: Color(0xFFEDEDED)
+    val Text2 = palette?.get(4) ?: Text.copy(alpha = 0.60f)
+    val Text3 = palette?.get(4)?.copy(alpha = 0.82f) ?: Text.copy(alpha = 0.38f)
+    val Hairline = Text.copy(alpha = 0.12f)
+    val Amber = palette?.get(5) ?: Color(0xFFE8B86E)
     val Error = Color(0xFFB00020)
 }
 

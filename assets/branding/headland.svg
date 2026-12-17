@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <title>Furrow — Headland</title>
+  <g fill="none" stroke="#16280b" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="11" d="M14 98V44Q14 17 42 17H96Q106 17 106 27Q106 37 96 37H48Q32 37 32 54V97"/>
+    <path stroke-width="10" d="M33 60H85M33 97Q42 70 85 60"/>
+    <path stroke-width="8" d="M53 102Q60 82 87 69"/>
+    <path stroke-width="7" d="M75 103Q78 91 94 78"/>
+  </g>
+  <circle cx="90" cy="60" r="12" fill="#137457"/>
+  <circle cx="90" cy="60" r="5" fill="#f8ffe6"/>
+</svg>
