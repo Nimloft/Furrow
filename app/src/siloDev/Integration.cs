@@ -14,13 +14,13 @@ namespace Furrow.SiloDev
             return uri != null && uri.IdnHost.TrimEnd('.').EndsWith(".ompremium.cc", StringComparison.OrdinalIgnoreCase);
         }
 
-        static string Resource(string name, bool png)
+        static string Resource(string name, bool image)
         {
             using (var stream = typeof(Furrow).Assembly.GetManifestResourceStream(name))
             using (var bytes = new MemoryStream())
             {
                 stream.CopyTo(bytes);
-                return png ? "'data:image/png;base64," + Convert.ToBase64String(bytes.ToArray()) + "'" :
+                return image ? "'data:" + (name=="Logo"?"image/svg+xml":"image/png") + ";base64," + Convert.ToBase64String(bytes.ToArray()) + "'" :
                     System.Text.Encoding.UTF8.GetString(bytes.ToArray());
             }
         }
@@ -31,18 +31,35 @@ namespace Furrow.SiloDev
                 Resource("Logo", true) + "," + Resource("Mark", true) + ")";
         }
 
-        void InstallIntegration(CoreWebView2 core)
+        async System.Threading.Tasks.Task InstallIntegration(CoreWebView2 core)
         {
             InstallHome(core);
+            // Run the shell synchronously at DOM readiness, before the first frame
+            // of a client-rendered library. The route-specific overlay stays separate.
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if(window===top && /^https?:$/.test(location.protocol))document.addEventListener('DOMContentLoaded',()=>{\n"+
+                "window.frHookList="+Resource("HookList",false)+";\n"+Resource("Hooks",false)+"\n"+
+                Resource("Home",false)+"\n"+Resource("Controls",false)+"\n"+Resource("Studio",false)+"\n},{once:true})");
+            string overlay=null;
+            bool forOmega=false;
             core.DOMContentLoaded += async delegate {
                 if (server == null || !SameOrigin(server, new Uri(core.Source))) return;
-                try { await core.ExecuteScriptAsync(Overlay(Omega(server))); await core.ExecuteScriptAsync(Resource("Home", false)); await core.ExecuteScriptAsync(Resource("Controls", false)); }
-                catch (InvalidOperationException) { }
+                try {
+                    if(overlay==null || forOmega!=Omega(server)){
+                        forOmega=Omega(server);
+                        overlay=Overlay(forOmega)+";\n"+Resource("ThemeLab",false)+(forOmega?";\n"+Resource("Omega",false):"");
+                    }
+                    await core.ExecuteScriptAsync(overlay);
+                }catch (InvalidOperationException) { }
             };
             core.NewWindowRequested += (s, e) => {
                 e.Handled = true;
                 if(e.IsUserInitiated && SameOrigin(server,new Uri(core.Source))){
                     if(ThemeLink(e.Uri))return;
+                    if(Omega(server) && e.Uri==new Uri(new Uri(core.Source),"#furrow-omega-routes").AbsoluteUri){
+                        BeginInvoke(new Action(RouteChoice));return;
+                    }
+                    if(e.Uri==new Uri(new Uri(core.Source),"#furrow-routine").AbsoluteUri){BeginInvoke(new Action(RoutineSettings));return;}
                     Uri link;
                     if(Uri.TryCreate(e.Uri,UriKind.Absolute,out link) && SameOrigin(server,link) && link.Fragment=="#furrow-downloads"){
                         BeginInvoke(new Action(ShowDownloads));return;

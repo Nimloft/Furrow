@@ -1,0 +1,37 @@
+name: Silo hook check
+# Furrow runs on top of each server's own Silo web client. This weekly check
+# reads a Silo web client bundle and fails if a class name or label that a
+# Furrow feature depends on (app/src/siloDev/hooks.json) has disappeared,
+# so a Silo release that breaks Furrow is noticed before users report it.
+#
+# Set the repository variable SILO_HOOK_CHECK_URL to a Silo server address
+# that is reachable from GitHub (only its public web client files are read),
+# or enter one when running the workflow by hand.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      server:
+        description: Silo server address (defaults to the SILO_HOOK_CHECK_URL variable)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  hooks:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check Silo web client for Furrow's hooks
+        shell: pwsh
+        env:
+          SERVER: ${{ inputs.server || vars.SILO_HOOK_CHECK_URL }}
+        run: |
+          if (-not $env:SERVER) {
+            Write-Output '::notice::Set the SILO_HOOK_CHECK_URL repository variable to enable the weekly Silo hook check.'
+            exit 0
+          }
+          ./scripts/check-silo-hooks.ps1 -Server $env:SERVER

@@ -26,11 +26,14 @@ namespace Furrow.SiloDev
         }
         void InstallDesktop(){
             TaskbarInit();
+            InstallSmartDownloads();
             padTimer.Tick+=delegate{
-                if(!Enabled || ActiveForm!=this){held=null;return;}
+                if(!Enabled || ActiveForm!=this){held=null;padTimer.Interval=1000;return;}
                 try{
                     string key=null;
-                    foreach(var pad in Gamepad.Gamepads){
+                    var pads=Gamepad.Gamepads;
+                    padTimer.Interval=pads.Count==0?1500:50;
+                    foreach(var pad in pads){
                         key=PadKey(pad.GetCurrentReading());
                         if(key!=null)break;
                     }
@@ -40,11 +43,16 @@ namespace Furrow.SiloDev
                     if(key!=null)PadAction(key);
                 }catch(System.Runtime.InteropServices.COMException){held=null;}catch(PlatformNotSupportedException){padTimer.Stop();}
             };
+            // Poll slowly until a controller appears, then at 50 ms.
+            try{Gamepad.GamepadAdded+=(s,pad)=>{if(!IsDisposed && IsHandleCreated)BeginInvoke(new Action(()=>padTimer.Interval=50));};}
+            catch(Exception e){Log("Gamepad events unavailable: "+e.Message);}
             padTimer.Start();
             FormClosed+=delegate{padTimer.Dispose();};
         }
         static string PadKey(GamepadReading r){
             var b=r.Buttons;
+            if((b&GamepadButtons.LeftThumbstick)!=0)return "replay";
+            if((b&GamepadButtons.RightThumbstick)!=0)return "surf";
             if((b&GamepadButtons.B)!=0)return "back";
             if((b&GamepadButtons.A)!=0)return "accept";
             if((b&GamepadButtons.X)!=0)return "toggle";
@@ -76,6 +84,7 @@ namespace Furrow.SiloDev
                 return;
             }
             bool playing=mpv!=IntPtr.Zero || watchPage!=null;
+            if(key=="replay" || key=="surf"){if(playing)PlayerAction(key);return;}
             if(key=="view"){if(playing)PlaybackStatus();else ShowDownloads();return;}
             if(key=="menu"){if(playing)PlayerAction("toggle");else ShowDownloads();return;}
             if(key=="search" && playing){PlayerAction("subs");return;}

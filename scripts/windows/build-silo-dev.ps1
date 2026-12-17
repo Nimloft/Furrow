@@ -1,10 +1,11 @@
-param([switch]$Test,[switch]$Release,[string]$Version='0.9.1')
-if ($Version -notmatch '^\d+\.\d+\.\d+$' -or ($Test -and $Release)) { throw 'Invalid build mode or version' }
+param([switch]$Test,[switch]$Release,[switch]$Preview,[string]$Version='0.9.1',[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,40}$')][string]$Folder)
+if ($Version -notmatch '^\d+\.\d+\.\d+$' -or ($Test -and $Release) -or (($Preview -or $Folder) -and ($Test -or $Release)) -or ($Preview -and $Folder)) { throw 'Invalid build mode or version' }
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
 $cache = Join-Path $root 'build/silo-ui'
 $dist = Join-Path $root 'dist'
-$target = Join-Path $dist 'Furrow-dev'
+$devFolder = if ($Folder) { "Furrow-$Folder" } elseif ($Preview) { 'Furrow-preview' } else { 'Furrow-dev' }
+$target = Join-Path $dist $devFolder
 $run = [Guid]::NewGuid().ToString('N')
 $out = Join-Path $root "build/dev-stage-$run"
 $previous = Join-Path $root "build/dev-old-$run"
@@ -52,11 +53,11 @@ if ($Release) {
 }
 if ($Test) {
     $exe = Join-Path $out "Smoke.exe"
-    $options = @("/target:exe", "/define:SMOKE", "$root\app\src\siloDev\Smoke.cs")
+    $options = @("/target:exe", "/define:SMOKE", "$root\app\src\siloDev\Smoke.cs", "$root\app\src\siloDev\EndToEnd.cs", "/resource:$root\app\src\siloDev\EndToEnd.js,EndToEnd", "/resource:$root\app\src\siloDev\StudioTests.js,StudioTests", "/resource:$root\app\src\siloDev\OmegaTests.js,OmegaTests")
 }
 $winmd = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata\10.*\Windows.winmd" | Sort-Object FullName -Descending | Select-Object -First 1
 if (!$winmd) { throw "Windows 10 SDK metadata is required for media controls" }
-& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /reference:System.Net.Http.dll "/reference:$out\BouncyCastle.Cryptography.dll" "/resource:$root\app\src\main\resources\update-key.pub,UpdateKey" /warnaserror "/out:$exe" "/win32icon:$root\packaging\windows\furrow.ico" "/reference:$out\Microsoft.Web.WebView2.Core.dll" "/reference:$out\Microsoft.Web.WebView2.WinForms.dll" "/reference:$($winmd.FullName)" /reference:System.Runtime.dll /reference:System.Runtime.InteropServices.WindowsRuntime.dll /reference:System.Runtime.WindowsRuntime.dll /reference:System.Web.Extensions.dll "/resource:$root\app\src\siloDev\Overlay.js,Overlay" "/resource:$root\app\src\siloDev\Home.js,Home" "/resource:$root\app\src\siloDev\Furrow.css,Skin" "/resource:$root\assets\branding\generated\logo-1440.png,Logo" "/resource:$root\assets\branding\generated\icon-128.png,Mark" "/resource:$root\app\src\siloDev\Clock.js,Clock" "/resource:$root\docs\media\splash.gif,Splash" "/resource:$root\app\src\siloDev\Controls.js,Controls" "/resource:$root\app\src\siloDev\Offline.js,Offline" @options $metadata "$root\app\src\siloDev\Updates.cs" "$root\app\src\siloDev\Taskbar.cs" "$root\app\src\siloDev\Controller.cs" "$root\app\src\siloDev\Downloads.cs" "$root\app\src\siloDev\Themes.cs" "$root\app\src\siloDev\Hud.cs" "$root\app\src\siloDev\Experience.cs" "$root\app\src\siloDev\Output.cs" "$root\app\src\siloDev\Integration.cs" "$root\app\src\siloDev\Player.cs" "$root\app\src\siloDev\Tools.cs" "$root\app\src\siloDev\Furrow.cs"
+& "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /platform:x64 /reference:System.Net.Http.dll "/reference:$out\BouncyCastle.Cryptography.dll" "/resource:$root\app\src\main\resources\update-key.pub,UpdateKey" /warnaserror "/out:$exe" "/win32icon:$root\packaging\windows\furrow.ico" "/reference:$out\Microsoft.Web.WebView2.Core.dll" "/reference:$out\Microsoft.Web.WebView2.WinForms.dll" "/reference:$($winmd.FullName)" /reference:System.Runtime.dll /reference:System.Runtime.InteropServices.WindowsRuntime.dll /reference:System.Runtime.WindowsRuntime.dll /reference:System.Web.Extensions.dll "/resource:$root\app\src\siloDev\Overlay.js,Overlay" "/resource:$root\app\src\siloDev\Hooks.js,Hooks" "/resource:$root\app\src\siloDev\hooks.json,HookList" "/resource:$root\app\src\siloDev\Home.js,Home" "/resource:$root\app\src\siloDev\Studio.js,Studio" "/resource:$root\app\src\siloDev\Omega.js,Omega" "/resource:$root\app\src\siloDev\ThemeLab.js,ThemeLab" "/resource:$root\app\src\siloDev\Furrow.css,Skin" "/resource:$root\assets\branding\headland.svg,Logo" "/resource:$root\assets\branding\generated\icon-128.png,Mark" "/resource:$root\app\src\siloDev\Clock.js,Clock" "/resource:$root\docs\media\splash.gif,Splash" "/resource:$root\app\src\siloDev\Controls.js,Controls" "/resource:$root\app\src\siloDev\Offline.js,Offline" @options $metadata "$root\app\src\siloDev\Studio.cs" "$root\app\src\siloDev\Updates.cs" "$root\app\src\siloDev\Taskbar.cs" "$root\app\src\siloDev\Controller.cs" "$root\app\src\siloDev\Downloads.cs" "$root\app\src\siloDev\NativeViews.cs" "$root\app\src\siloDev\Themes.cs" "$root\app\src\siloDev\Hud.cs" "$root\app\src\siloDev\Experience.cs" "$root\app\src\siloDev\Output.cs" "$root\app\src\siloDev\Integration.cs" "$root\app\src\siloDev\Player.cs" "$root\app\src\siloDev\Tools.cs" "$root\app\src\siloDev\Diagnostics.cs" "$root\app\src\siloDev\Furrow.cs"
 if ($LASTEXITCODE) { throw 'Furrow Silo dev build failed' }
 
 Remove-Item -LiteralPath $metadata
@@ -66,8 +67,19 @@ foreach ($name in 'libmpv-2.dll','LICENSE-mpv-GPL.txt','Copyright-mpv.txt') {
 }
 Copy-Item "$root/LICENSE","$root/NOTICE" $out
 if ($Test) {
-    & $exe
-    if ($LASTEXITCODE) { throw 'Smoke test failed' }
+    $reports = Join-Path $root 'build/reports/tests/furrow'
+    New-Item -ItemType Directory -Force $reports | Out-Null
+    $log = Join-Path $reports 'end-to-end.log'
+    # Windows PowerShell treats native stderr as errors. Keep failure details in the log.
+    $ErrorActionPreference = 'Continue'
+    & $exe 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $count = @(Select-String -Path $log -Pattern '^PASS ').Count
+    $passed = $code -eq 0 -and (Select-String -Path $log -Pattern '^PASS end-to-end complete$' -Quiet)
+    $summary = "Furrow end-to-end checks passed: $count (complete: $passed)"
+    if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary }
+    if (!$passed) { throw "End-to-end tests failed. See $log" }
     return
 }
 if ($Release) {
@@ -84,7 +96,7 @@ if ($Release) {
 # Replace only the generated dev image. Preserve the current build on failure.
 Assert-DevFolder $out (Join-Path $root "build/dev-stage-$run")
 if (Test-Path -LiteralPath $target) {
-    Assert-DevFolder $target (Join-Path $root 'dist/Furrow-dev')
+    Assert-DevFolder $target (Join-Path $dist $devFolder)
     if (!(Test-Path -LiteralPath "$target/Furrow-Silo-Dev.exe") -and
         !(Test-Path -LiteralPath "$target/furrow.exe")) { throw "Unrecognised dev folder: $target" }
     if (Get-ChildItem -LiteralPath $target -Force -Recurse | Where-Object {
@@ -109,6 +121,14 @@ Write-Output (Join-Path $target 'Furrow-Silo-Dev.exe')
 } finally {
     if (Test-Path -LiteralPath $out) {
         Assert-DevFolder $out (Join-Path $root "build/dev-stage-$run")
-        Remove-Item -LiteralPath $out -Recurse -Force
+        # WebView2 can hold the test profile briefly after the test process exits.
+        # Never let cleanup replace the real result.
+        for ($try = 1; ; $try++) {
+            try { Remove-Item -LiteralPath $out -Recurse -Force -ErrorAction Stop; break }
+            catch [System.IO.IOException] {
+                if ($try -ge 10) { Write-Warning "Could not remove $out. Delete it later."; break }
+                Start-Sleep -Milliseconds 500
+            }
+        }
     }
 }

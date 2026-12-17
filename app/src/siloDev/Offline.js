@@ -1,10 +1,11 @@
 // Keep the signed-in Silo request context inside the page. Only the fixed
-// same-origin download API is used. Do not hand session headers to the host.
+// same-origin catalogue, playback and download API is used. Do not hand session headers to the host.
 (()=>{
   if(window!==top)return;
   const request=window.fetch.bind(window);
   let session,scope='',base='',controller,reply,busy=false,reader,tail,job=0;
   function reset(){
+    if(scope)window.dispatchEvent(new Event('furrow-profile-leaving'));
     controller?.abort();controller=null;
     session=null;scope='';job++;busy=false;reply=null;tail=null;reader=null;
   }
@@ -40,10 +41,60 @@
         headers,method:method||(body?'POST':'GET'),body:body?JSON.stringify(body):undefined,
         signal,mode:'same-origin',redirect:'error',cache:'no-store'
       });
+      if(op==='streams'&&!response.ok){
+        if(response.status===401||response.status===403)
+          throw Error('Access denied. Select the primary household profile and complete any PIN check in Silo.');
+        if(response.status===404)throw Error('This server does not offer household playback information.');
+        throw Error('Silo could not load streams (HTTP '+response.status+').');
+      }
       check(response.ok,'Silo returned '+response.status+'. Check download permissions or refresh your session.');
       return response;
     }
     const data=async(...a)=>(await api(...a)).json();
+    if(op==='streams'){
+      const list=await data('profiles/household/sessions');
+      check(scope===owner,'Profile changed.');
+      check(Array.isArray(list?.items)&&list.items.every(x=>x&&typeof x.is_paused==='boolean'),
+        'Silo returned an unsupported stream list.');
+      // Keep playback details in memory. Ignore identifiers, network addresses and control fields.
+      return {partial:!!list.page?.has_more,items:list.items.map(x=>({
+        profile:x.profile_name,device:x.device_name||x.client_label||x.client_label_full,app:x.client_name,
+        title:x.media_title,series:x.series_title,season:x.season_number,episode:x.episode_number,
+        paused:x.is_paused,quality:x.source_video_resolution,position:x.position_seconds,duration:x.file_duration
+      }))};
+    }
+    if(op==='studio'){
+      check(safe(args.item),'Invalid title.');
+      const key=encodeURIComponent(args.item);
+      if(!args.series){
+        const detail=await data('watch/'+key),result={};
+        for(const k of ['content_id','title','year','genres','series_id','series_title','season_number','episode_number','intro','credits','cast','actors','directors','locations','filming_locations','trivia','soundtrack','scenes','collection_name'])
+          if(detail[k]!=null)result[k]=detail[k];
+        return result;
+      }
+      async function pages(path){
+        let cursor='',rows=[];
+        for(let page=0;page<100;page++){
+          const list=await data(path+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+          rows.push(...list.items);
+          if(!list.page?.has_more)return rows;
+          cursor=list.page.next_cursor;
+          check(cursor,'Incomplete season.');
+        }
+        throw Error('Too many episodes.');
+      }
+      const root='catalog/series/'+key+'/seasons',rows=[];
+      for(const season of await pages(root)){
+        if(!Number.isInteger(season.season_number))continue;
+        for(const x of await pages(root+'/'+season.season_number+'/episodes')){
+          if(safe(x.content_id))rows.push({content_id:x.content_id,title:x.title,series_id:args.item,
+            season_number:season.season_number,episode_number:x.episode_number,user_state:x.user_data||x.user_state,
+            duration_seconds:x.duration_seconds,runtime:x.runtime,intro:x.intro,credits:x.credits,
+            resolution:x.resolution,video_height:x.video_height||x.height,is_4k:x.is_4k});
+        }
+      }
+      return rows;
+    }
     if(op==='sync'){
       const result=await data('sync/progress',{items:[args.progress]});
       check(result.items?.[0]?.status==='success','Progress pending');return {};
@@ -65,6 +116,39 @@
         revision:row.revision,file:String(row.media_file_id),quality:row.quality};
     }
     if(op==='list')return {rows:(await registry()).map(clean)};
+    if(op==='following'){
+      check(safe(args.series)&&Number.isInteger(args.season)&&args.season>=0,'Invalid season.');
+      const list=await data('catalog/series/'+encodeURIComponent(args.series)+'/seasons/'+args.season+'/episodes');
+      check(scope===owner,'Profile changed.');
+      return list.items.filter(row=>safe(row.content_id)&&row.files?.length).map(row=>({
+        content_id:row.content_id,episode_number:row.episode_number,season_number:args.season,
+        runtime:row.runtime,user_data:row.user_data
+      }));
+    }
+    if(op==='smart'){
+      check(safe(args.item),'Open a specific episode for Smart Downloads.');
+      const detail=await data('watch/'+encodeURIComponent(args.item));
+      check(safe(detail.series_id)&&Number.isInteger(detail.season_number)&&Number.isInteger(detail.episode_number),
+        'Select an episode to follow a show.');
+      const root='catalog/series/'+encodeURIComponent(detail.series_id)+'/seasons';
+      const seasons=await data(root);
+      check(!seasons.page?.has_more&&seasons.items.some(s=>s.season_number===detail.season_number),'Incomplete seasons.');
+      const episodes=[],watched=[],sizes=[];
+      for(const season of seasons.items.slice().sort((a,b)=>a.season_number-b.season_number)){
+        const number=season.season_number;
+        if(!Number.isInteger(number)||number<detail.season_number)continue;
+        const list=await data(root+'/'+number+'/episodes');
+        check(!list.page?.has_more,'Incomplete episodes.');
+        for(const row of list.items.slice().sort((a,b)=>a.episode_number-b.episode_number)){
+          if(!safe(row.content_id)||number===detail.season_number&&row.episode_number<detail.episode_number)continue;
+          if(row.user_data?.played===true){watched.push(row.content_id);continue}
+          if(episodes.length>=3||!row.files?.length||episodes.includes(row.content_id))continue;
+          episodes.push(row.content_id);sizes.push(String(row.files[0].file_size||0));
+        }
+        if(episodes.length===3)break;
+      }
+      return {series:detail.series_id,title:detail.series_title||detail.series_id,episodes,watched,sizes};
+    }
     if(op==='add'||op==='season'){
       check(safe(args.item),'Open a movie or episode.');
       const cap=await data('capabilities/downloads');
@@ -80,6 +164,7 @@
       const file=String(detail.versions?.[0]?.file_id||'');
       check(/^[1-9]\d*$/.test(file),'Open a playable movie or a specific episode.');
       let row=(await registry()).find(x=>String(x.media_file_id)===file);
+      const createdHere=!row;
       if(!row){
         const payload={content_id:detail.series_id||detail.content_id,media_file_id:file,quality:'original',expected_revision:0};
 
@@ -90,7 +175,7 @@
       }
       check(String(row.media_file_id)===file,'Silo returned a different version.');
       const title=detail.series_title?detail.series_title+' · S'+detail.season_number+' E'+detail.episode_number+' · '+detail.title:detail.title;
-      return {...clean(row),title,seconds:detail.user_data?.position_seconds||0};
+      return {...clean(row),createdHere,title,seconds:detail.user_data?.position_seconds||0};
     }
     check(safe(args.id),'Invalid download.');
     const path='downloads/'+encodeURIComponent(args.id);
@@ -121,17 +206,19 @@
     }
     throw Error('Unknown download action.');
   }
-  // At most one block is queued. The host pulls it only after flushing the
-  // previous block to disk. No paths or arbitrary URLs are supplied by the page.
+  // At most one block is queued. The page reads the next block while the host
+  // decodes and writes the previous one. No paths or arbitrary URLs are supplied by the page.
+  // 4 MiB keeps round trips low and the base64 reply well under WebView2's script result limits.
+  const BLOCK=4*1024*1024;
   async function pull(ticket){
     busy=true;
     try{
       const parts=[];let bytes=0,done=false;
-      while(bytes<1024*1024){
+      while(bytes<BLOCK){
         const block=tail?{value:tail}:await reader.read();
         if(ticket!==job)return;
         if(block.done){done=true;break}
-        const piece=block.value.subarray(0,1024*1024-bytes);
+        const piece=block.value.subarray(0,BLOCK-bytes);
         tail=piece.length<block.value.length?block.value.subarray(piece.length):null;
         parts.push(piece);bytes+=piece.length;
       }
@@ -145,6 +232,9 @@
   }
   window.frOffline={
     scope:()=>scope,
+    streams:signal=>run('streams',{scope},signal),
+    studio:(item,series=false)=>run('studio',{item,series,scope},AbortSignal.timeout(30000)),
+    following:(series,season)=>run('following',{series,season,scope},AbortSignal.timeout(8000)),
     cancel(){controller?.abort();tail=null;reader=null;job++;busy=false;reply=null},
     start(op,args){
       this.cancel();controller=new AbortController();

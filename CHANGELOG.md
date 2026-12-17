@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Home's bar is down to Browse, Plan, Cinema, Downloads and Customise. Plan
+  holds Tonight's pick, Finish by and Channels. Studio now opens full screen
+  with larger text.
+- In Press Play, the tile beside the banner shows a daily Tonight's pick when
+  Continue Watching already starts with the same title.
+- Downloads move 4 MiB blocks and decode them off the interface thread, so
+  large files transfer faster and the window stays responsive.
+- F2 → Troubleshooting: Integration health shows which parts of Silo's web
+  client Furrow found. Copy diagnostics gathers versions, settings and the
+  recent log for an issue. Furrow now keeps a redacted log and reports
+  unexpected errors instead of closing.
+- Furrow's scripts share one page observer, and the gamepad is polled slowly
+  until a controller connects.
+- For contributors: `scripts/check-silo-hooks.ps1`, a weekly Silo hook check
+  workflow, `build-silo-dev.ps1 -Folder`, and docs/ARCHITECTURE.md.
+
 ## 0.9.1 — 2026-12-15
 
 ### Standalone Windows app

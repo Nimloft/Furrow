@@ -12,7 +12,7 @@ namespace Furrow.SiloDev
     {
         // An owned, non-activating alpha window keeps the video at full size
         // and leaves the D3D output and Windows media session with mpv.
-        sealed class Hud : Form
+        sealed partial class Hud : Form
         {
             readonly Furrow player;
             readonly Timer pulse=new Timer{Interval=45};
@@ -24,7 +24,17 @@ namespace Furrow.SiloDev
             bool dirty=true, dragging;
             Rectangle seek;
             Graphics canvas;
-            readonly Color ink,accent,soft,white;
+            Bitmap frame;
+            Color ink,accent,soft,white;
+            internal void ApplyPalette()
+            {
+                var theme=player.Palette;
+                ink=RGB(theme.Panel);
+                accent=RGB(theme.Primary);
+                soft=RGB(theme.Muted);
+                white=RGB(theme.Text);
+                dirty=true;
+            }
 
             protected override bool ShowWithoutActivation { get {return true;} }
             protected override CreateParams CreateParams {
@@ -33,10 +43,7 @@ namespace Furrow.SiloDev
             public Hud(Furrow owner)
             {
                 player=owner;
-                ink=RGB(owner.Palette.Panel);
-                accent=RGB(owner.Palette.Primary);
-                soft=RGB(owner.Palette.Muted);
-                white=RGB(owner.Palette.Text);
+                ApplyPalette();
                 FormBorderStyle=FormBorderStyle.None;
                 StartPosition=FormStartPosition.Manual;
                 ShowInTaskbar=false;
@@ -68,6 +75,7 @@ namespace Furrow.SiloDev
             {
                 if(disposing){
                     pulse.Dispose();
+                    if(frame!=null)frame.Dispose();
                     player.LocationChanged-=Reposition;
                     player.SizeChanged-=Reposition;
                 }
@@ -107,11 +115,14 @@ namespace Furrow.SiloDev
                 int height=Math.Min(bounds.Height,menu==""?218:550);
                 bounds.Y=bounds.Bottom-height;bounds.Height=height;
                 pointer=new Point(mouse.X-bounds.X,mouse.Y-bounds.Y);
-                using(var bmp=Render(bounds.Width,height)){
-                    if(player.Opacity>0){
-                        Present(bmp,bounds.Location,(byte)alpha);
-                        if(!Visible)Show();
+                if(player.Opacity>0){
+                    if(frame==null || frame.Width!=bounds.Width || frame.Height!=height){
+                        if(frame!=null)frame.Dispose();
+                        frame=new Bitmap(bounds.Width,height,PixelFormat.Format32bppPArgb);
                     }
+                    Render(bounds.Width,height,frame);
+                    Present(frame,bounds.Location,(byte)alpha);
+                    if(!Visible)Show();
                 }
                 Cursor=Hit(pointer)!=null || seek.Contains(pointer)?Cursors.Hand:Cursors.Default;
             }
@@ -158,10 +169,11 @@ namespace Furrow.SiloDev
                 LabelText(Math.Abs(amount).ToString(),new Rectangle(x-12,y-9,24,21),10,white,true,true);
             }
 
-            internal Bitmap Render(int w,int h)
+            internal Bitmap Render(int w,int h,Bitmap target=null)
             {
-                var bitmap=new Bitmap(w,h,PixelFormat.Format32bppPArgb);
+                var bitmap=target??new Bitmap(w,h,PixelFormat.Format32bppPArgb);
                 using(canvas=Graphics.FromImage(bitmap)){
+                    if(target!=null)canvas.Clear(Color.Transparent);
                     canvas.SmoothingMode=SmoothingMode.AntiAlias;
                     canvas.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     hits.Clear();
@@ -231,11 +243,16 @@ namespace Furrow.SiloDev
             {
                 var items=new List<Tuple<string,Action>>();
                 if(menu=="More"){
+                    items.Add(Tuple.Create("What did they say?     F6",new Action(player.ReplayDialogue)));
                     if(player.hasNext)items.Add(Tuple.Create("Next episode",new Action(player.NextEpisode)));
                     items.Add(Tuple.Create("Mute / unmute",new Action(()=>player.Command("cycle","mute"))));
                     items.Add(Tuple.Create("Playback Inspector       F3",new Action(player.PlaybackStatus)));
                     if(player.localMovie==null && Omega(player.server))items.Add(Tuple.Create("Omega routes",new Action(player.RouteChoice)));
                     if(player.localMovie==null)items.Add(Tuple.Create("Switch to web player",new Action(player.WebPlayer)));
+                    if(player.localMovie==null){
+                        items.Add(Tuple.Create("Save moment     B",new Action(()=>player.StudioAction(true))));
+                        items.Add(Tuple.Create("Director view     F9",new Action(()=>player.StudioAction(false))));
+                    }
                 }else{
                     bool sub=menu=="Subtitles";
                     string key=sub?"sid":"aid";

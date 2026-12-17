@@ -66,7 +66,7 @@ namespace Furrow.SiloDev
                     barState=state;
                 }
                 if(visible)taskbar.SetProgressValue(Handle,(ulong)(Math.Min(1,seconds/duration)*1000),1000);
-            }catch(COMException){barState=-1;}
+            }catch(COMException){barState=-1;}catch(UnauthorizedAccessException){barState=-1;}
         }
         void TaskbarInit(){
             try{
@@ -104,7 +104,9 @@ namespace Furrow.SiloDev
         }
         void PlayerAction(string action){
             if(mpv==IntPtr.Zero){if(watchPage!=null)WebAction(action);return;}
+            if(action=="surf"){if(localMovie==null)WebAction(action);return;}
             switch(action){
+                case "replay":ReplayDialogue();break;
                 case "toggle":Command("cycle","pause");break;
                 case "rewind":Command("seek","-10");break;
                 case "next":if(hasNext)NextEpisode();else Command("seek","10");break;

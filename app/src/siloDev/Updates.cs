@@ -129,6 +129,7 @@ namespace Furrow.SiloDev
                     updateNotice.Start();
                 }
             }catch(Exception ex){
+                Log("Update check failed: "+ex.Message);
                 if(manual && !IsDisposed)MessageBox.Show(this,"Could not verify or download the update.\n"+ex.Message,AppName);
             }finally{checking=false;}
         }

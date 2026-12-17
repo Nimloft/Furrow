@@ -17,9 +17,11 @@
 
 ## What's in Furrow
 
-- Browse your server’s current Silo interface with a custom Home, three colour themes, Cinema Mode and Tonight’s Pick.
+- Browse your server’s current Silo interface with a custom Home, four distinct layouts, Cinema Mode and Tonight’s Pick.
 - Use Silo’s player by default or choose integrated mpv for hardware decoding, HDR and audio passthrough.
 - Download movies, episodes and supported seasons. Reopen Downloads online to sync offline progress.
+- Plan with Finish by, watch live-style Furrow Channels and hide upcoming episode spoilers.
+- Press F6 for a 15-second replay with temporary subtitles, or follow a series for Smart Downloads.
 - Use a gamepad, Windows media controls and the on-screen keyboard.
 
 ## Install and update
@@ -35,11 +37,13 @@ Furrow checks for updates on startup and downloads them in the background. It ve
 | F2 | Furrow tools, player preferences and updates |
 | F3 | Playback Inspector |
 | F4 | On-screen keyboard for a text field |
+| F6 | Replay dialogue with subtitles |
+| Page Up / Page Down | Change Furrow channel |
 | F11 | Toggle fullscreen |
 | Ctrl+D | Downloads |
 | Ctrl+L | Change server |
 
-[Windows guide](docs/WINDOWS.md) · [Build and test](app/src/siloDev/README.md) · [Report an issue](https://github.com/minimalhandle/Furrow/issues)
+[Windows guide](docs/WINDOWS.md) · [Build and test](app/src/siloDev/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Report an issue](https://github.com/minimalhandle/Furrow/issues)
 
 ## Credits
 

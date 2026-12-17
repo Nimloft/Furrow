@@ -1,0 +1,13 @@
+[
+  {"name":"homeRows","feature":"Furrow Home, Customise, Tonight's Pick","route":"^/$","selector":"main section.section-row","marker":"section-row"},
+  {"name":"rowTitle","feature":"Row order and visibility","route":"^/$","selector":"main section.section-row h2","marker":"section-row"},
+  {"name":"mediaCard","feature":"Card styling, Spoiler Shield","route":"^/$","selector":".media-card,.media-card-longpress","marker":"media-card"},
+  {"name":"sidebar","feature":"Menu drawer","route":"^/","selector":"aside nav,.sidebar-inner nav","marker":"sidebar-inner"},
+  {"name":"search","feature":"Gamepad Y for search","route":"^/","selector":"a[href*=\"/search\"],a[href*=\"source=query\"],button[aria-label*=\"Search\" i]","marker":"/search"},
+  {"name":"episodeCard","feature":"Spoiler Shield on title pages (links are the fallback)","route":"^/item/","selector":"[data-episode-id]","marker":"data-episode-id","optional":true},
+  {"name":"trailer","feature":"Cinema Mode trailers","route":"^/item/","text":"^(play trailer|watch trailer|trailers|trailers & extras)$","within":"main button,main h2,main h3","marker":"railer"},
+  {"name":"video","feature":"mpv handoff, replay, taskbar progress","route":"^/watch/","selector":"video","marker":"video"},
+  {"name":"nextEpisode","feature":"Up next, gamepad next episode","route":"^/watch/","selector":"button[aria-label=\"Next episode\" i]","marker":"Next episode","optional":true},
+  {"name":"subtitles","feature":"Subtitle replay, gamepad subtitles","route":"^/watch/","selector":"button[aria-label^=\"Subtitles\" i]","marker":"Subtitles"},
+  {"name":"speedTest","feature":"Omega route test","route":"^/settings","text":"^(test speed|testing[.…]*)$","within":"section.settings-section button","marker":"settings-section","optional":true}
+]

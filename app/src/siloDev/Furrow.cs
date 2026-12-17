@@ -10,22 +10,21 @@ namespace Furrow.SiloDev
     internal sealed partial class Furrow : Form
     {
         // Reuse the native Furrow animation, holding the completed logo
-        // instead of looping the GIF's fade to black on slow connections.
+        // instead of looping the GIF's fade on slow connections.
         sealed class StartupLogo : Control
         {
             readonly Stream source=typeof(Furrow).Assembly.GetManifestResourceStream("Splash");
             readonly Image animation;
-            readonly System.Drawing.Imaging.ImageAttributes tint=new System.Drawing.Imaging.ImageAttributes();
             readonly Timer frames=new Timer{Interval=40};
             int frame;
             public StartupLogo(){
                 animation=Image.FromStream(source);
-                BackColor=Color.Black;
+                BackColor=Color.FromArgb(207,235,72);
                 DoubleBuffered=true;
                 Dock=DockStyle.Fill;
                 ResizeRedraw=true;
                 frames.Tick+=delegate{
-                    if(frame>=60){frames.Stop();return;}
+                    if(frame>=30){frames.Stop();return;}
                     DrawFrame(frame+1);
                 };
                 Start(false);
@@ -37,32 +36,18 @@ namespace Furrow.SiloDev
             }
             public void Start(bool still){
                 frames.Stop();
-                DrawFrame(still?55:5);
+                DrawFrame(still?30:2);
                 if(!still)frames.Start();
                 Show();BringToFront();
             }
             public void Dismiss(){frames.Stop();Hide();}
-            public void SetPalette(Color background,Color key){
-                BackColor=background;
-                // Recolour the original animation's highlights and glow while
-                // matching the surrounding window at the edges of the image.
-                var matrix=new System.Drawing.Imaging.ColorMatrix();
-                matrix.Matrix00=(key.R-background.R)/255f;
-                matrix.Matrix11=(key.G-background.G)/255f;
-                matrix.Matrix22=(key.B-background.B)/255f;
-                matrix.Matrix40=background.R/255f;
-                matrix.Matrix41=background.G/255f;
-                matrix.Matrix42=background.B/255f;
-                tint.SetColorMatrix(matrix);
-                Invalidate();
-            }
             protected override void OnPaint(PaintEventArgs e){
                 int w=Math.Min(720,Math.Min(Width,Height*16/9)),h=w*9/16;
                 e.Graphics.DrawImage(animation,new Rectangle((Width-w)/2,(Height-h)/2,w,h),
-                    0,0,animation.Width,animation.Height,GraphicsUnit.Pixel,tint);
+                    0,0,animation.Width,animation.Height,GraphicsUnit.Pixel);
             }
             protected override void Dispose(bool disposing){
-                if(disposing){frames.Dispose();tint.Dispose();animation.Dispose();source.Dispose();}
+                if(disposing){frames.Dispose();animation.Dispose();source.Dispose();}
                 base.Dispose(disposing);
             }
         }
@@ -75,6 +60,7 @@ namespace Furrow.SiloDev
                     var ready=await web.ExecuteScriptAsync(@"(()=>{
                       const b=document.body;
                       if(!b)return false;
+                      if(window.frArt && location.pathname==='/' && b.querySelector('main section.section-row') && !b.querySelector('.fr-dash'))return false;
                       const text=b.innerText.trim();
                       if(!text || /^loading[. …]*$/i.test(text))return false;
                       return !!b.querySelector('form,input,video,main section,main h1,button,a[href]') || text.length>30;
@@ -91,10 +77,10 @@ namespace Furrow.SiloDev
         }
 
         readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill };
-        readonly Panel setup = new Panel { Size = new Size(540, 210) };
+        readonly Panel setup = new CanvasPanel();
         readonly TextBox address = new TextBox { Width = 530, Top = 52 };
         readonly Label status = new Label { Top = 94, Width = 530, Height = 60 };
-        readonly Button connect = new Button { Text = "Connect", Width = 128, Height = 40, Top = 164, FlatStyle = FlatStyle.Flat };
+        readonly Button connect = new ActionButton { Text = "Connect", Width = 128, Height = 40, Top = 164, FlatStyle = FlatStyle.Flat };
         readonly string home;
         Uri server;
         Button downloads;
@@ -126,6 +112,8 @@ namespace Furrow.SiloDev
                 }catch(Exception){return 1;}
             }
             Application.EnableVisualStyles();
+            InstallCrashHandlers();
+            Log("Furrow "+BuildVersion.ToString(3)+" starting");
             Application.Run(new Furrow());
             return 0;
         }
@@ -134,6 +122,7 @@ namespace Furrow.SiloDev
         public Furrow(string profile = null)
         {
             home = profile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProfileName);
+            logFolder = Path.Combine(home, "Logs");
             Text = AppName;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             BackColor = web.DefaultBackgroundColor = Color.FromArgb(18, 21, 26);
@@ -141,13 +130,7 @@ namespace Furrow.SiloDev
             Font = new Font("Segoe UI", 12);
             MinimumSize = new Size(620, 400);
             WindowState = FormWindowState.Maximized;
-            setup.Controls.AddRange(new Control[] {
-                new Label { Text = "Connect to Silo", AutoSize = true, Font = new Font(Font.FontFamily, 20, FontStyle.Bold) },
-                address, status, connect
-            });
-            downloads=ShelfButton("Downloads",ShowDownloads);
-            downloads.Left=148;downloads.Top=164;
-            setup.Controls.Add(downloads);
+            BuildSetup();
             Controls.Add(web);
             Controls.Add(setup);
             setup.Hide();
@@ -158,18 +141,12 @@ namespace Furrow.SiloDev
             catch(UnauthorizedAccessException) { }
             ApplyChrome();
             if(reduceMotion)splash.Start(true);
-            Resize += delegate { CenterSetup(); };
             connect.Click += delegate { LoadServer(); };
             Shown += Initialize;
             Shown += delegate{InstallDesktop();};
 #if RELEASE
             Shown += delegate{CheckUpdates(false);};
 #endif
-        }
-
-        void CenterSetup()
-        {
-            setup.Location = new Point((ClientSize.Width - setup.Width) / 2, (ClientSize.Height - setup.Height) / 2);
         }
 
         string ServerFile { get { return Path.Combine(home, "server.txt"); } }
@@ -189,7 +166,8 @@ namespace Furrow.SiloDev
                 var core = web.CoreWebView2;
                 core.Settings.IsWebMessageEnabled = false;
                 core.Settings.AreHostObjectsAllowed = false;
-                InstallIntegration(core);
+                await UpdateAppearance();
+                await InstallIntegration(core);
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(Resource("Offline",false));
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(@"(()=>{
                   if (window!==top) return;
@@ -225,10 +203,13 @@ namespace Furrow.SiloDev
                 };
                 core.NavigationCompleted += (s, e) => {
                     if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                    {
+                        Log("Navigation failed: " + e.WebErrorStatus + " (HTTP " + e.HttpStatusCode + ")");
                         ShowSetup("Connection failed (" + e.WebErrorStatus + "). Check the address and retry.",true);
+                    }
                     else if (e.IsSuccess && !setup.Visible)
                     {
-                        ApplyOptions(false);
+                        if(styleKey==null)ApplyOptions(false);
                         if(splash.Visible)RevealWhenReady(startupTicket);
                         try { File.WriteAllText(ServerFile, server.AbsoluteUri); }
                         catch (IOException) { Text = AppName+" | Could not save server"; }
@@ -237,18 +218,17 @@ namespace Furrow.SiloDev
                 };
                 core.ContainsFullScreenElementChanged += delegate { SetFullscreen(core.ContainsFullScreenElement || fullscreen); };
                 web.KeyDown += (s, e) => { if (Shortcut(e.KeyData)) e.SuppressKeyPress = true; };
-                ReadOptions();
-                ApplyChrome();
                 connect.Enabled = true;
 
                 if (File.Exists(ServerFile))
                 {
                     address.Text = File.ReadAllText(ServerFile);
                     LoadServer();
-                } else ShowSetup("Enter your server URL, including https:// or http:// and any base path.");
+                } else ShowSetup("Include https:// or http:// and the full path to your server.");
             }
             catch (Exception ex)
             {
+                Log("Startup failed: " + ex);
                 if (!IsDisposed) ShowSetup("Could not start Silo. Check the WebView2 runtime and profile folder. " + ex.Message);
             }
         }
@@ -280,9 +260,9 @@ namespace Furrow.SiloDev
             if(working)PauseDownload();
             server = next;
             AcceptButton = null;
-            setup.Hide();
             startupTicket++;
             if(!splash.Visible || reduceMotion)splash.Start(reduceMotion);
+            setup.Hide();
             web.CoreWebView2.IsMuted = false;
             web.Show();
             web.CoreWebView2.Navigate(server.AbsoluteUri);
@@ -298,6 +278,7 @@ namespace Furrow.SiloDev
             web.Hide();
             downloads.Visible=offline;
             setup.Show();
+            CenterSetup();
             status.Text = message;
             AcceptButton = connect;
             address.Focus();
@@ -306,12 +287,17 @@ namespace Furrow.SiloDev
 
         bool Shortcut(Keys key)
         {
+            if(surface!=null && localMovie==null && (key==Keys.B||key==Keys.F9)){StudioAction(key==Keys.B);return true;}
             if(keyboard!=null && (key==Keys.Escape || key==Keys.F4)){CloseKeyboard();return true;}
             if(surface==null && (key==(Keys.Control|Keys.D) || (downloadPanel!=null && key==Keys.Escape))){
                 if(downloadPanel!=null)CloseDownloads();else ShowDownloads();return true;
             }
             if(surface==null && key==Keys.F4){if(setup.Visible)OpenKeyboard();else WebAction("keyboard");return true;}
             if (watchPage != null && key == (Keys.Control | Keys.Shift | Keys.R) && Omega(server)) { BeginInvoke(new Action(RouteChoice)); return true; }
+            if((watchPage!=null || mpv!=IntPtr.Zero) && key==Keys.F6){PlayerAction("replay");return true;}
+            if(watchPage!=null && (key==Keys.PageUp || key==Keys.PageDown)){
+                WebAction(key==Keys.PageUp?"surf":"surf-back");return true;
+            }
             if (watchPage != null && key == Keys.F3) { BeginInvoke(new Action(PlaybackStatus)); return true; }
             if (surface != null && key == Keys.Escape) {
                 if(hud!=null && hud.CloseMenu())return true;
@@ -324,6 +310,10 @@ namespace Furrow.SiloDev
             if (mpv != IntPtr.Zero && key == Keys.MediaStop) { FinishTitle(); return true; }
             if (mpv != IntPtr.Zero && (key == Keys.Left || key == Keys.Right)) { Command("seek", key == Keys.Left ? "-10" : "10"); return true; }
             if (surface != null && key != Keys.F11 && key != (Keys.Control | Keys.Q)) return false;
+            if(key==Keys.F7 && web.Visible && downloadPanel==null && web.CoreWebView2!=null){
+                web.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new Event('furrow-preview'))");
+                return true;
+            }
             if (key == Keys.F2 && web.CoreWebView2 != null) BeginInvoke(new Action(ShowTools));
             else if (key == (Keys.Control | Keys.Q)) BeginInvoke(new Action(Close));
             else if (key == Keys.F11) { fullscreen = !fullscreen; SetFullscreen(fullscreen); }

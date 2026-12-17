@@ -62,35 +62,68 @@ namespace Furrow.SiloDev
             }catch(IOException){}
         }
 
+        // Pass only the resolution of each source to the Radar. Playback URLs
+        // and the rest of Silo's file metadata stay outside the catalogue.
+        static void RadarQuality(Dictionary<string,object> item,Dictionary<string,object> clean)
+        {
+            var formats=new List<Dictionary<string,object>>();
+            foreach(var field in new[]{"files","versions"}){
+                object raw;
+                if(!item.TryGetValue(field,out raw)||!(raw is IList))continue;
+                foreach(var file in ((IList)raw).OfType<Dictionary<string,object>>()){
+                    var format=new Dictionary<string,object>();
+                    foreach(var k in new[]{"resolution","video_height","height","is_4k","width","video_width"})
+                        if(file.ContainsKey(k))format[k]=file[k];
+                    if(format.Count>0)formats.Add(format);
+                }
+            }
+            if(formats.Count>0)clean["formats"]=formats;
+            foreach(var k in new[]{"resolution","video_height","height","is_4k","width","video_width"})
+                if(item.ContainsKey(k))clean[k]=item[k];
+        }
+
         void InstallHome(CoreWebView2 core)
         {
             core.WebResourceResponseReceived += async (s,e)=>{
                 var u=new Uri(e.Request.Uri);
-                if(!SameOrigin(server,u) || !u.AbsolutePath.Contains("/api/v2/home/sections/") ||
-                    !u.AbsolutePath.EndsWith("/items") || e.Response.StatusCode!=200)return;
+                if(!SameOrigin(server,u) || e.Response.StatusCode!=200)return;
+                bool episodes=u.AbsolutePath.Contains("/api/v2/catalog/series/") && u.AbsolutePath.EndsWith("/episodes");
+                if(!episodes && !(u.AbsolutePath.Contains("/api/v2/home/sections/") && u.AbsolutePath.EndsWith("/items")))return;
                 try {
                     var serializer=new JavaScriptSerializer();
                     using(var reader=new StreamReader(await e.Response.GetContentAsync())){
                         var data=serializer.Deserialize<Dictionary<string,object>>(await reader.ReadToEndAsync());
                         if(!data.ContainsKey("items") || !SameOrigin(server,u) || !SameOrigin(server,new Uri(core.Source)))return;
                         var items=new List<Dictionary<string,object>>();
+                        var playedNumbers=new HashSet<int>();
                         foreach(Dictionary<string,object> item in (IList)data["items"]){
                             var clean=new Dictionary<string,object>();
-                            foreach(var k in new[]{"content_id","play_content_id","title","series_title","series_id","year","episode_number","season_number","genres","position_seconds","backdrop_url","series_backdrop_url","overview","runtime","type"})
+                            foreach(var k in new[]{"content_id","play_content_id","title","series_title","series_id","year","episode_number","season_number","genres","duration_seconds","position_seconds","backdrop_url","series_backdrop_url","overview","runtime","type","collection_name","release_date","directors","rating","added_at","season_count","episode_count","popularity","chronological_order","recommended_order"})
                                 if(item.ContainsKey(k))clean[k]=item[k];
+                            if(Omega(server))RadarQuality(item,clean);
                             object state;
-                            if(item.TryGetValue("user_state",out state) && state is Dictionary<string,object>){
+                            if(item.TryGetValue(episodes?"user_data":"user_state",out state) && state is Dictionary<string,object>){
                                 var status=new Dictionary<string,object>();
-                                foreach(var field in new[]{"played","watched_count","not_interested"}){
+                                foreach(var field in new[]{"played","watched_count","not_interested","position_seconds","duration_seconds"}){
                                     object value;
                                     if(((Dictionary<string,object>)state).TryGetValue(field,out value))status[field]=value;
                                 }
                                 clean["user_state"]=status;
+                                foreach(var field in new[]{"duration_seconds","position_seconds"})
+                                    if(status.ContainsKey(field)&&status[field]!=null)clean[field]=status[field];
+                            }
+                            if(episodes && item.ContainsKey("episode_number")){
+                                int number=Convert.ToInt32(item["episode_number"]);
+                                object status,played;
+                                if(clean.TryGetValue("user_state",out status) && ((Dictionary<string,object>)status).TryGetValue("played",out played) && true.Equals(played))
+                                    playedNumbers.Add(number);
                             }
                             items.Add(clean);
                         }
-                        await core.ExecuteScriptAsync("(()=>{const m=window.furrowCatalogue ||= new Map();for(const x of "+serializer.Serialize(items)+
-                            "){for(const id of [x.content_id,x.play_content_id])if(id)m.set(id,x)}window.dispatchEvent(new Event('furrow-items'))})()");
+                        if(episodes)foreach(var entry in items)
+                            if(entry.ContainsKey("episode_number"))entry["previous_played"]=playedNumbers.Contains(Convert.ToInt32(entry["episode_number"])-1);
+                        await core.ExecuteScriptAsync("(()=>{const m=window.furrowCatalogue ||= new Map(),rows="+serializer.Serialize(items)+
+                            ";for(const x of rows){for(const id of [x.content_id,x.play_content_id])if(id)m.set(id,{...m.get(id),...x})}window.dispatchEvent(new CustomEvent('furrow-items',{detail:rows}))})()");
                     }
                 }catch(Exception){ /* Silo's visible rows remain usable without extra metadata. */ }
             };

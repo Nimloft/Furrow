@@ -300,6 +300,7 @@ namespace Furrow.SiloDev
                 MatchDisplay(Number("container-fps"));
                 if (controls != null) controls.PlaybackStatus = Number("pause") == 1 ? MediaPlaybackStatus.Paused : MediaPlaybackStatus.Playing;
                 double time = Number("time-pos");
+                RestoreDialogue(time);
                 if (time >= 0) { position = time; loadingTicks = 0; }
                 else if (++loadingTicks > 30 || Number("idle-active") == 1) {
                     if(localMovie!=null){StopPlayer(false);Notice("Cannot open this file.");return;}
@@ -313,6 +314,8 @@ namespace Furrow.SiloDev
                     else if(++checkpoint>=10){checkpoint=0;SaveLocal(false);}
                     return;
                 }
+                if(time>=0 && await StudioTick(Number("eof-reached")==1))return;
+                if(mpv==IntPtr.Zero)return;
                 if (Number("eof-reached")==1) {
                     var active=surface;
                     finishing=true;
@@ -331,7 +334,7 @@ namespace Furrow.SiloDev
                 Command("set","pause","yes");
                 if(localMovie==null)await Task.WhenAny(SyncPosition(true),Task.Delay(600));
                 if(surface!=null)StopPlayer(false);
-                await Task.Delay(250);
+                await Task.WhenAll(Task.Delay(250),lights);
                 if(!IsDisposed)Close();
             };
         }
@@ -418,11 +421,14 @@ namespace Furrow.SiloDev
                     return;
                 }
                 var page = watchPage;
-                var start = await core.ExecuteScriptAsync("document.querySelector('video')?.currentTime || 0");
+                var start = await core.ExecuteScriptAsync("window.frChannelPosition?.() ?? null");
+                bool tuned=start!="null";
+                if(!tuned)start=await core.ExecuteScriptAsync("document.querySelector('video')?.currentTime || 0");
                 if (page != watchPage) return;
 
                 double.TryParse(start, NumberStyles.Float, CultureInfo.InvariantCulture, out position);
-                if(position<1 && planStart>0)position=planStart;
+                if(tuned)position=Math.Max(0,position-offset);
+                else if(position<1 && planStart>0)position=planStart;
                 if(recoveryId==id && server==recoveryServer){position=Math.Max(0,recoveryTime-offset);recoveryId=null;}
                 web.CoreWebView2.IsMuted = true;
                 await core.ExecuteScriptAsync(@"(()=>{
@@ -483,6 +489,7 @@ namespace Furrow.SiloDev
             savedMatch=matchRate;
             ApplyDisplayProfile();
             try { ConfigureOutput(); } finally {layout=globalLayout;exclusive=globalExclusive;passthrough=globalPass;}
+            BeginCinema();
             stalls=lowTicks=stableTicks=0;stalled=false;bufferSeconds=30;
             Option("cache","yes"); Option("cache-secs","30"); Option("demuxer-max-bytes","384MiB");
             Option("demuxer-max-back-bytes","48MiB");
@@ -507,9 +514,43 @@ namespace Furrow.SiloDev
             poll.Start();
         }
 
+        double replayEnd=-1;
+        string replaySid,replayVisibility,replayTrack;
+        void ReplayDialogue()
+        {
+            if(mpv==IntPtr.Zero)return;
+            var now=Number("time-pos");
+            if(now<=0)return;
+            if(replayEnd<0){
+                replaySid=Property("sid");
+                replayVisibility=Property("sub-visibility");
+                replayTrack=replaySid;
+                if(replaySid=="no" || replaySid=="auto" || replaySid=="—"){
+                    for(int i=0;i<Number("track-list/count");i++){
+                        string prefix="track-list/"+i+"/";
+                        if(Property(prefix+"type")!="sub")continue;
+                        replayTrack=Property(prefix+"id");
+                        Command("set","sid",replayTrack);
+                        break;
+                    }
+                }
+                Command("set","sub-visibility","yes");
+            }
+            replayEnd=Math.Max(now,replayEnd);
+            Command("seek",Seconds(Math.Max(0,now-15)),"absolute+exact");
+        }
+        void RestoreDialogue(double now){
+            if(replayEnd<0 || now<replayEnd || Property("seeking")=="yes")return;
+            replayEnd=-1;
+            // Keep a manual subtitle change made during the replay.
+            if(Property("sid")!=replayTrack || Property("sub-visibility")!="yes")return;
+            if(replaySid!=replayTrack)Command("set","sid",replaySid=="—"?"no":replaySid);
+            if(replayVisibility=="no")Command("set","sub-visibility","no");
+        }
+
         void StopPlayer(bool resume,bool ended=false)
         {
-            poll.Stop();
+            poll.Stop();replayEnd=-1;studioStatus=null;EndCinema();
             bool offline=localMovie!=null;
             if(offline){SaveLocal(ended);localMovie=null;}
             if(savedMatch.HasValue){matchRate=savedMatch.Value;savedMatch=null;}
@@ -523,11 +564,11 @@ namespace Furrow.SiloDev
                 mpv_terminate_destroy(handle);
             }
             if (surface != null) { surface.Dispose(); surface = null; }
-            if(offline){RenderLibrary();if(ownerKey!="" && !closingPlayer)Work(Reconcile);return;}
+            if(offline){RenderLibrary();if(ownerKey!="" && !closingPlayer)Work(RefreshDownloads);return;}
             web.Focus();
             if (!IsDisposed && web.CoreWebView2 != null) {
                 web.CoreWebView2.IsMuted = setup.Visible;
-                web.CoreWebView2.ExecuteScriptAsync("window.frClock?.release();document.removeEventListener('play',window.frBlock,true);delete window.frBlock;document.removeEventListener('play',window.furrowPause,true);delete window.furrowPause");
+                web.CoreWebView2.ExecuteScriptAsync("window.frStudio?.release();window.frClock?.release();document.removeEventListener('play',window.frBlock,true);delete window.frBlock;document.removeEventListener('play',window.furrowPause,true);delete window.furrowPause");
                 if (resume && web.Visible) {
                     web.Focus();
                     web.CoreWebView2.ExecuteScriptAsync("(()=>{const v=document.querySelector('video');if(v){v.currentTime=" +

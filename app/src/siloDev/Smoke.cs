@@ -11,38 +11,78 @@ namespace Furrow.SiloDev
 
     internal sealed partial class Furrow
     {
-        class Smoke
+        partial class Smoke
         {
+            static int radarChecks,streamChecks;
+            static int brightness=172;
             static int version = 1;
-            static bool registered,completed,synced;
+            static bool registered,completed,synced,watchedFirst,smartFixture;
             static async Task Serve(TcpListener listener)
             {
                 while (true)
                 using (var client = await listener.AcceptTcpClientAsync())
-                using (var stream = client.GetStream())
-                {
+                try {
+                    var stream=client.GetStream();
+                    stream.ReadTimeout=5000;
                     var reader = new StreamReader(stream);
-                    var request = await reader.ReadLineAsync();
+                    var request = await Task.Run(()=>reader.ReadLine());
                     if (request == null) continue;
                     string line;
+                    int contentLength=0;
                     bool range=false;
                     while (!string.IsNullOrEmpty(line=await reader.ReadLineAsync()))
                         if(line.Equals("Range: bytes=16-",StringComparison.OrdinalIgnoreCase))range=true;
+                        else if(line.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase))contentLength=int.Parse(line.Split(':')[1]);
+                    if(request.StartsWith("GET /api/v2/profiles/household/sessions ")){
+                        int phase=streamChecks++%5;
+                        var items=Enumerable.Range(1,phase==1?3:phase==3?0:2).Select(i=>new {
+                            profile_name="Viewer "+i,client_label=i==1?"Living room TV":"Laptop",client_name="Silo",
+                            is_paused=i==2,media_title=i==1?"Northern Lights":"Pilot",series_title=i==1?"":"Coastlines",
+                            source_video_resolution="1080p",position_seconds=1800,file_duration=3600
+                        }).ToArray();
+                        var body=phase==2?"{}":new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new{items});
+                        var response=Encoding.UTF8.GetBytes("HTTP/1.1 "+(phase==2?"403 Forbidden":"200 OK")+"\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"+body);
+                        await stream.WriteAsync(response,0,response.Length);continue;
+                    }
+                    if(request.Contains("/json/state ")){
+                        if(request.StartsWith("POST")){
+                            var bytes=new char[contentLength];
+                            await reader.ReadBlockAsync(bytes,0,contentLength);
+                            var state=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,int>>(new string(bytes).Replace("\"on\":true,",""));
+                            brightness=state["bri"];
+                        }
+                        var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"on\":true,\"bri\":"+brightness+"}");
+                        await stream.WriteAsync(response,0,response.Length);continue;
+                    }
                     if(request.Contains("/api/v2/downloads") || request.Contains("/api/v2/capabilities/downloads") || request.Contains("/api/v2/watch/") || request.Contains("/api/v2/catalog/series/") || request.Contains("/api/v2/sync/progress")){
                         var id=new {id="receipt",content_id="movie:sample",media_file_id="42",file_size=2184949198L,device_id="fixture",status=completed?"completed":"ready",revision=1,quality="original"};
                         object dataBody=new {};
-                        bool file=request.Contains("/receipt/file");
+                        bool file=request.Contains("/file ") && request.Contains("/api/v2/downloads/");
                         if(request.Contains("capabilities"))dataBody=new {enabled=true,download_allowed=true,season_download=true};
-                        else if(request.Contains("/catalog/series/"))dataBody=new {items=new[]{new {content_id="episode:one"},new {content_id="episode:two"}}};
-                        else if(request.Contains("/watch/episode"))dataBody=new {series_id="series:sample",season_number=1};
+                        else if(request.Contains("/catalog/series/") && request.Contains("radar") && request.Contains("/episodes"))
+                            dataBody=new {items=(++radarChecks%2==1?new[]{1,3}:new[]{1,2,3,4}).Select(n=>new {content_id="episode:radar"+n,episode_number=n,season_number=1,title="Radar episode "+n}).ToArray()};
+                        else if(request.Contains("/catalog/series/") && request.Contains("/episodes"))
+                            dataBody=new {items=Enumerable.Range(1,4).Select(n=>new {content_id="episode:"+n,episode_number=n,season_number=1,
+                                runtime=20,files=new[]{new {file_size=1024}},user_data=new {played=watchedFirst&&n==1}}).ToArray()};
+                        else if(request.Contains("/catalog/series/"))dataBody=new {items=new[]{new {season_number=1}}};
+                        else if(request.Contains("/watch/episode")){
+                            int number;int.TryParse(request.Split(' ')[1].Last().ToString(),out number);
+                            dataBody=new {content_id="episode:"+number,series_id="series:sample",season_number=1,episode_number=number,
+                               series_title="Demo series",title="Title",cast=new[]{new{name="Test actor",character="Hero"}},intro=new{start_seconds=1,end_seconds=3},credits=new{start_seconds=55},versions=new[]{new {file_id=number}}};
+                        }
                         else if(request.Contains("/watch/"))dataBody=new {title="Test film",content_id="movie:sample",versions=new[]{new {file_id=42}}};
                         else if(request.Contains("/sync/")){synced=true;dataBody=new {items=new[]{new {status="success"}}};}
                         else if(request.StartsWith("PATCH"))completed=true;
                         else{
                             if(request.StartsWith("POST"))registered=true;
-                            dataBody=new {items=registered?new object[]{id}:new object[0],page=new {has_more=false}};
+                            var rows=new System.Collections.Generic.List<object>();
+                            if(registered)rows.Add(id);
+                            if(smartFixture)foreach(int n in Enumerable.Range(1,4))
+                                rows.Add(new {id="episode"+n,episode_id="episode:"+n,content_id="series:sample",media_file_id=n,
+                                    file_size=1024,device_id="fixture",status="completed",revision=1,quality="original"});
+                            dataBody=new {items=rows,page=new {has_more=false}};
                         }
-                        byte[] content=file?File.ReadAllBytes(Path.Combine(Application.StartupPath,"..","..","docs","media","splash.gif")):
+                        byte[] content=file?TestVideo():
                             Encoding.UTF8.GetBytes(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(dataBody));
                         var responseCode="200 OK";
                         if(file && range){
@@ -66,8 +106,11 @@ namespace Furrow.SiloDev
                         continue;
                     }
                     var title = request.StartsWith("GET /silo/ ") ? "Silo " + version : "Other";
-                    var data = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<title>" + title + "</title><body>Loading...<script>setTimeout(()=>{if(document.body.innerText.trim()==='Loading...')document.body.innerHTML='<main><h1>Ready</h1></main>'},450)</script></body>");
+                    var data = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<title>" + title + "</title><script>requestAnimationFrame(()=>window.firstTheme=document.documentElement.dataset.frTheme||'missing')</script><body>Loading...<script>setTimeout(()=>{if(document.body.innerText.trim()==='Loading...')document.body.innerHTML='<main><h1>Ready</h1></main>'},450)</script></body>");
                     await stream.WriteAsync(data, 0, data.Length);
+                }catch(IOException ex){
+                    // Pausing cancels the browser request while the fixture may still be writing.
+                    if(!(ex.InnerException is SocketException))throw;
                 }
             }
 
@@ -95,13 +138,14 @@ namespace Furrow.SiloDev
                 Console.WriteLine("PASS release key, signature, installer integrity and version checks");
                 Application.EnableVisualStyles();
                 Application.ThreadException+=(source,error)=>{Console.Error.WriteLine(error.Exception);Application.Exit();};
-                var form = new Furrow(Path.Combine(Path.GetTempPath(), "furrow-test-" + Guid.NewGuid()));
+                var form = new Furrow(Path.Combine(Application.StartupPath,"test-profile"));
                 form.Opacity = 0;
                 int result = 1;
                 form.Shown += async delegate {
                     try
                     {
                         await Until(() => form.connect.Enabled, "WebView2 startup");
+                        SetupControls(form);
                         if (ParseServer("file:///test") != null || ParseServer("https://a:b@host") != null ||
                             ParseServer("https://host/?token=secret") != null ||
                             SameOrigin(new Uri("https://host"), new Uri("https://host.example"))) throw new Exception("URL validation");
@@ -109,11 +153,25 @@ namespace Furrow.SiloDev
                         listener.Start();
                         var serving = Serve(listener);
                         string url = "http://" + listener.LocalEndpoint + "/silo/";
+                        form.address.Text="file:///invalid";
+                        form.Shortcut(Keys.F4);
+                        ((Button)form.keyboard.Controls[49]).PerformClick();
+                        Check(form.keyboard==null && form.setup.Visible && form.status.Text.Contains("HTTP"),"keyboard Done and invalid server message");
+                        var lamp="http://"+listener.LocalEndpoint+"/json/state";
+                        Check(LocalLamp("192.168.1.7")&&!LocalLamp("127.0.0.1")&&!LocalLamp("example.org"),"LAN lamp choices");
+                        await form.Lighting(form.lights,lamp);
+                        Check(brightness==25,"WLED dim");
+                        await form.Lighting(form.lights,null);
+                        Check(brightness==172,"WLED restore");
                         form.address.Text = url;
                         form.connect.PerformClick();
                         if(!form.splash.Visible || form.setup.Visible)throw new Exception("startup splash");
                         var core = form.web.CoreWebView2;
-                        core.ProcessFailed += (s,e) => Console.WriteLine("Browser failure " + e.ProcessFailedKind + " " + e.Reason + " " + e.ExitCode);
+                        bool browserFailed=false;
+                        core.ProcessFailed += (s,e) => {
+                            browserFailed=true;
+                            Console.Error.WriteLine("Browser failure " + e.ProcessFailedKind + " " + e.Reason + " " + e.ExitCode);
+                        };
 
                         await Until(() => core.DocumentTitle == "Silo 1" && File.Exists(form.ServerFile) && File.ReadAllText(form.ServerFile) == url, "base path and saved address");
                         await core.ExecuteScriptAsync("performance.clearResourceTimings();history.pushState({},null,'/silo/item/movie%3Aheat-1995?libraryId=3')");
@@ -122,11 +180,13 @@ namespace Furrow.SiloDev
                         await Until(() => form.CurrentItem() == "episode:test-2", "episode watch route after in-page navigation");
                         if(form.preferMpv || form.pending || core.IsMuted || form.mpv!=IntPtr.Zero)throw new Exception("Silo default");
                         await Until(()=>!form.splash.Visible,"splash dismissed after content");
+                        Check(await core.ExecuteScriptAsync("window.firstTheme==='Press Play'")=="true","theme active on first animation frame");
                         foreach (var invalid in new[] { "title/movie/123", "item/", "item/a%2Fb", "watch/a/b", "?id=movie", "item/%252F", "admin/item/a" })
                             if (ItemFromRoute(form.server, url + invalid) != null) throw new Exception("invalid item: " + invalid);
                         if (ItemFromRoute(form.server, "https://other.example/item/movie") != null) throw new Exception("foreign origin");
                         await core.ExecuteScriptAsync("history.replaceState({},null,'/silo/')");
                         await Until(() => form.CurrentItem() == null, "home clears selected item");
+                        await Settings(form);
                         form.zoom = 125;
                         form.highlight = true;
                         form.ApplyOptions(true);
@@ -164,11 +224,23 @@ namespace Furrow.SiloDev
                             <div><div class=row><strong>Connection speed</strong><button>Test speed</button></div>
                             <p>Test the connection to your Silo server.</p></div></div></section></main>`");
                         await Task.Delay(350);
+                        foreach(int theme in new[]{1,2,3,0}){
+                            form.SelectTheme(theme);
+                            var match=await core.ExecuteScriptAsync(@"(()=>{
+                                const settings=document.querySelector('.settings-section');
+                                const key=getComputedStyle(document.body).getPropertyValue('--fr-key').trim();
+                                const button=settings.querySelector('button');
+                                return [document.documentElement.dataset.frTheme,key,getComputedStyle(button).borderTopColor].join('|');
+                            })()");
+                            var edge=RGB(themes[theme].Edge);
+                            var expected=themes[theme].Name+"|"+themes[theme].Primary+"|rgb("+edge.R+", "+edge.G+", "+edge.B+")";
+                            Check(match==form.json.Serialize(expected),"settings palette "+themes[theme].Name);
+                        }
                         if (await core.ExecuteScriptAsync("!!document.querySelector('#furrow-omega')") != "false") throw new Exception("unexpected Omega link");
                         await core.ExecuteScriptAsync(Overlay(true));
                         await Task.Delay(350);
                         if (await core.ExecuteScriptAsync("document.querySelectorAll('#furrow-omega').length===1 && document.querySelector('img').alt==='Furrow'") != "true") throw new Exception("branding and Omega");
-                        using(var shot = File.Create(Path.Combine(Application.StartupPath,"Preview.png")))
+                        using(var shot = File.Create(Path.Combine(reportDir,"Settings.png")))
                             await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, shot);
                         Console.WriteLine("PASS branding, Omega placement and hostname boundaries");
                         await core.ExecuteScriptAsync(@"document.body.insertAdjacentHTML('beforeend',
@@ -184,8 +256,9 @@ namespace Furrow.SiloDev
                         Console.WriteLine("PASS Direct, CDN, CDN2 and rejected shared or invalid verdicts");
                         await core.ExecuteScriptAsync("document.querySelector('.sidebar-logo img').click()");
                         await Until(() => core.DocumentTitle == "Other" && new Uri(core.Source).AbsolutePath == "/", "logo opens home");
-                        await core.ExecuteScriptAsync(@"document.body.innerHTML=`<main><div><section class=section-row><h2>Continue Watching</h2><div class=media-card-longpress>
-                            <a href=/item/sample><img src=/poster alt=Sample></a><a href=/watch/sample>Play</a></div></section>
+                        await core.ExecuteScriptAsync(@"document.body.innerHTML=`<aside><a class=sidebar-logo href=/>Home</a><nav><a href=/library/1>Movies</a><a href=/search>Search</a><button id=profile>Test viewer</button></nav></aside>
+                            <main><div><section class=section-row><h2>Continue Watching</h2><div class=media-card-longpress>
+                            <a href=/item/sample><img src=/poster alt=Sample></a><div class=caption>Demo</div><a href=/watch/sample>Play</a></div></section>
                             <section class=section-row><h2>Comedy</h2>
                               <a href=/item/sample><img src=/poster alt=Duplicate></a>
                               <a href=/item/seen><img src=/poster alt=Watched></a>
@@ -197,33 +270,76 @@ namespace Furrow.SiloDev
                                 position_seconds:id==='partial'?31:0,user_state:{played:id==='seen'}});
                             }window.dispatchEvent(new Event('furrow-items'))");
                         await Task.Delay(500);
+                        if(await core.ExecuteScriptAsync(@"(()=>{
+                          const nav=document.querySelector('[data-fr-drawer]'),menu=document.querySelector('.fr-menu');
+                          if(!nav||!menu||nav.getClientRects().length)return false;
+                          menu.click();
+                          const open=nav.getClientRects().length>0 && nav.querySelector('a[href*=library]');
+                          document.querySelector('.fr-backdrop').click();
+                          const caption=document.querySelector('.caption[data-fr-caption]');
+                          document.querySelector('.fr-nav>button:last-child').click();
+                          const editor=document.querySelector('.fr-editor');
+                          editor.querySelector('.fr-artwork').click();
+                          const art=caption&&!caption.getClientRects().length;
+                          editor.querySelector('.fr-theme').click();
+                          editor.close();
+                          return !!open&&art&&caption.getClientRects().length>0&&!nav.getClientRects().length;
+                        })()")!="true")throw new Exception("navigation drawer and card presentation");
+                        Console.WriteLine("PASS drawer, original destinations, caption visibility and restore");
+                        if(await core.ExecuteScriptAsync(@"(()=>{
+                          document.querySelector('.fr-nav>button:last-child').click();
+                          document.querySelector('.fr-lab-link').click();
+                          const dialog=document.querySelector('dialog.fr-lab');
+                          const lab=dialog?.firstChild.shadowRoot;
+                          if(!lab||!dialog.open)return false;
+                          const titles=new Set();
+                          for(let i=0;i<10;i++){
+                            const stage=lab.querySelector('.screen');
+                            titles.add(stage.ariaLabel);
+                            stage.querySelector('.open').click();
+                            if(!stage.querySelector('.drawer').textContent.includes('Movies'))return false;
+                            stage.querySelector('.drawer button').click();
+                            if(i<3)lab.querySelector('[data-pick]').click();
+                            lab.querySelector('footer button:last-child').click();
+                          }
+                          lab.querySelectorAll('header button')[1].click();
+                          const ok=lab.querySelectorAll('.screen').length===3 && titles.size===10;
+                          const header=lab.querySelectorAll('header button');
+                          header[1].click();header[0].click();
+                          if(lab.querySelectorAll('.screen').length!==10)return false;
+                          lab.querySelector('footer button').click();
+                          lab.querySelector('footer button').click();
+                          header[2].click();
+                          header[4].click();return ok&&!dialog.open;
+                        })()")!="true")throw new Exception("theme preview comparison");
+                        Console.WriteLine("PASS ten preview layouts, library menus and three selections");
                         if(await core.ExecuteScriptAsync("document.querySelector('.fr-title')?.textContent")!="\"Demo title\"")throw new Exception("Furrow home");
                         if(await core.ExecuteScriptAsync(@"(()=>{
-                          document.querySelector('.fr-nav button:last-child').click();
+                          document.querySelector('.fr-nav>button:last-child').click();
                           const editor=document.querySelector('.fr-editor');
                           editor.querySelector('input').click();
                           const hidden=document.querySelector('.fr-hidden');
                           editor.querySelector('input').click();
-                          document.querySelector('.fr-nav button:nth-of-type(2)').click();
+                          document.querySelector('.fr-plan-open').click();document.querySelector('.fr-plan-pick').click();
                           const single=editor.querySelectorAll('.fr-result').length===1;
                           editor.querySelector('button.fr-gold').click();
                           const picked=window.movieOpened&&!editor.open;
                           window.movieOpened=false;
-                          document.querySelector('.fr-nav button:nth-of-type(2)').click();
+                          document.querySelector('.fr-plan-open').click();document.querySelector('.fr-plan-pick').click();
                           editor.querySelector('.fr-result').click();
                           return !!hidden && single && picked && window.movieOpened && !editor.open;
                         })()")!="true")throw new Exception("designer or filter");
                         if(await core.ExecuteScriptAsync(@"(()=>{
-                          document.querySelector('.fr-nav button:nth-of-type(3)').click();
+                          document.querySelector('.fr-nav>button:nth-of-type(3)').click();
                           const cinema=document.querySelector('main').classList.contains('fr-cinema');
                           document.querySelector('.fr-actions button:last-child').click();
                           return cinema&&!document.querySelector('main').classList.contains('fr-cinema');
                         })()")!="true")throw new Exception("cinema toggle");
                         Console.WriteLine("PASS unwatched spotlight, Cinema, visibility, movie results and direct pick");
-                        await core.ExecuteScriptAsync("document.querySelector('.fr-nav button:last-child').click()");
-                        foreach(int index in new[]{1,2,0}){
+                        await core.ExecuteScriptAsync("document.querySelector('.fr-nav>button:last-child').click()");
+                        foreach(int index in new[]{1,2,3,0}){
                             var name=themes[index].Name;
-                            var click="document.querySelector('[data-theme-choice="+name+"]').click()";
+                            var click="document.querySelector('[data-theme-choice=\""+name+"\"]').click()";
                             var parameters=new System.Web.Script.Serialization.JavaScriptSerializer()
                                 .Serialize(new {expression=click,userGesture=true});
                             await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",parameters);
@@ -232,20 +348,156 @@ namespace Furrow.SiloDev
                             form.ReadOptions();
                             if(form.themeIndex!=index)
                                 throw new Exception("saved theme");
-                            if(await core.ExecuteScriptAsync("document.querySelector('[data-theme-choice="+name+"]').ariaPressed==='true' && getComputedStyle(document.body).getPropertyValue('--fr-bg').trim()==='"+themes[index].Base+"'")!="true")
+                            if(await core.ExecuteScriptAsync("document.querySelector('[data-theme-choice=\""+name+"\"]').ariaPressed==='true' && getComputedStyle(document.body).getPropertyValue('--fr-bg').trim()==='"+themes[index].Base+"'")!="true")
                                 throw new Exception("theme styles or selection");
+                            if(await core.ExecuteScriptAsync(@"(()=>{
+                              const find=s=>document.querySelector(s),visible=s=>!!find(s)?.getClientRects().length;
+                              const tone=find('main').dataset.frTone;
+                              if(!visible('.fr-menu')||!visible('.fr-hero'))return false;
+                              if(tone==='Cassette')return visible('.fr-sticker')&&getComputedStyle(find('.fr-hero'),'::after').display==='none';
+                              if(tone==='Junction')return innerWidth<1080?visible('.fr-nav>button:nth-of-type(2)'):
+                                visible('.fr-finish')&&visible('.fr-resume')&&getComputedStyle(find('.fr-nav')).position==='fixed';
+                              if(tone==='Panorama')return innerWidth<=900||visible('.fr-preview')&&find('.fr-preview').ariaLabel==='Play sample';
+                              return tone==='Press Play'&&(innerWidth<1000||visible('.fr-resume'));
+                            })()")!="true")throw new Exception("home layout "+name);
+                            await core.ExecuteScriptAsync("document.querySelector('.fr-editor').close();document.querySelector('.fr-menu').click()");
+                            await Task.Delay(100);
+                            Check(await core.ExecuteScriptAsync(@"(()=>{
+                                const logo=document.querySelector('[data-fr-open] .sidebar-logo');
+                                if(!logo||document.fullscreenElement)return false;
+                                const box=logo.getBoundingClientRect();
+                                return logo.contains(document.elementFromPoint(box.left+24,box.top+24));
+                            })()")=="true","visible Headland drawer "+name);
+                            using(var capture=File.Create(Path.Combine(reportDir,"Headland-"+index+".png")))
+                                await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,capture);
+                            await core.ExecuteScriptAsync("document.querySelector('.fr-backdrop').click()");
+                            await ThemeActions(form);
+                            Check(await core.ExecuteScriptAsync(@"(()=>{
+                              const b=document.querySelector('.fr-studio-open'),r=b.getBoundingClientRect();
+                              b.click();
+                              const d=document.querySelector('.fs-studio'),p=d.getBoundingClientRect();
+                              const ok=d.open&&r.width>0&&r.left>=0&&r.right<=innerWidth&&p.width>300&&p.right<=innerWidth&&p.bottom<=innerHeight+1&&
+                                d.querySelectorAll('nav button').length===10&&getComputedStyle(d).getPropertyValue('--fr-bg').trim()==='"+themes[index].Base+@"';
+                              d.querySelector('.fs-close').click();return ok&&!d.open;
+                            })()")=="true","Studio theme and bounds "+name);
                         }
-                        if(form.ThemeLink("https://invalid.example/#furrow-theme-Velvet") || form.ThemeLink(url+"#furrow-theme-Unknown"))
+                        var health=await form.ReadHealth();
+                        Check(health!=null && health.Any(h=>h.name=="homeRows"&&h.found==true) && !health.Any(h=>h.found==false&&!h.optional),
+                            "integration health on Home"+(health==null?" unavailable":string.Concat(health.Where(h=>h.found==false&&!h.optional).Select(h=>" missing "+h.name))));
+                        Check(Redact("GET https://media.test/a.mkv?sig=abcdef123456 ok")=="GET https://media.test/a.mkv?… ok" &&
+                            Redact("Authorization: Bearer abcdefghijklmnop")=="Authorization: Bearer …","diagnostic log redaction");
+                        var controlsResult=await core.ExecuteScriptAsync(Resource("EndToEnd",false));
+                        Check(controlsResult=="true","home control sweep: "+controlsResult);
+                        await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                            new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {expression="document.querySelector('.fr-downloads').click()",userGesture=true}));
+                        await Until(()=>form.downloadPanel!=null && form.transferStatus.Text.Contains("profile"),"Downloads from home without a selected profile");
+                        form.shelfBack.PerformClick();
+                        await StableShell(form);
+                        await core.ExecuteScriptAsync(Resource("StudioTests",false));
+                        for(int i=0;i<120&&await core.ExecuteScriptAsync("!!window.studioResult")!="true";i++)await Task.Delay(75);
+                        var studioResult=await core.ExecuteScriptAsync("window.studioResult");
+                        Check(studioResult=="true","Studio UI and playback scenarios "+studioResult);
+                        await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                            new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {expression="frStudio.open('Cinema Automation');document.querySelector('.fs-body button').click()",userGesture=true}));
+                        await Until(()=>form.OwnedForms.Any(x=>x.Text.Contains("Automation")),"open cinema routine from Studio");
+                        var routine=form.OwnedForms.Single(x=>x.Text.Contains("Automation"));
+                        routine.Controls.OfType<CheckBox>().Single().Checked=true;
+                        routine.Controls.OfType<ComboBox>().Single().SelectedIndex=1;
+                        Buttons(routine).Single().PerformClick();
+                        Check(form.Routine()[0]=="True"&&form.Routine()[1].StartsWith("Night"),"save cinema settings");
+                        File.Delete(form.RoutineFile);
+                        await core.ExecuteScriptAsync("document.querySelector('.fs-studio').close()");
+                        Check(await core.ExecuteScriptAsync("!window.frOmega&&!document.querySelector('.fo-menu')")=="true","no Hub on ordinary Silo servers");
+                        // Install the Omega-only resource explicitly on the isolated loopback fixture.
+                        await core.ExecuteScriptAsync(Resource("Omega",false));
+                        foreach(int index in new[]{1,2,3,0}){
+                            form.SelectTheme(index);
+                            var expectedTheme=themes[index].Name;
+                            for(int i=0;i<80&&await core.ExecuteScriptAsync("document.documentElement.dataset.frTheme")!=form.json.Serialize(expectedTheme);i++)await Task.Delay(50);
+                            await core.ExecuteScriptAsync("window.radarResult=null;"+Resource("OmegaTests",false));
+                            for(int i=0;i<160&&await core.ExecuteScriptAsync("!!window.radarResult")!="true";i++)await Task.Delay(60);
+                            var radarOutcome=await core.ExecuteScriptAsync("window.radarResult");
+                            Check(radarOutcome==form.json.Serialize(expectedTheme),"Omega Hub, Radar and profile isolation "+expectedTheme+" "+radarOutcome);
+                            using(var capture=File.Create(Path.Combine(reportDir,"Radar-"+index+".png")))
+                                await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,capture);
+                            await core.ExecuteScriptAsync("document.querySelector('.fo-hub [data-page=Hub]').click()");
+                            await Task.Delay(100);
+                            using(var capture=File.Create(Path.Combine(reportDir,"Hub-"+index+".png")))
+                                await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,capture);
+                            await core.ExecuteScriptAsync("document.querySelector('.fo-hub [data-page=Streams]').click()");
+                            for(int i=0;i<75&&await core.ExecuteScriptAsync("!!document.querySelector('.fo-monitor progress')")!="true";i++)await Task.Delay(50);
+                            Check(await core.ExecuteScriptAsync("document.querySelector('.fo-monitor progress')?.max===3&&document.querySelector('.fo-monitor progress').value===2")=="true","Stream Monitor saved limit and live refresh "+expectedTheme);
+                            using(var capture=File.Create(Path.Combine(reportDir,"Streams-"+index+".png")))
+                                await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,capture);
+                            await core.ExecuteScriptAsync("document.querySelector('.fo-hub').close()");
+                        }
+                        await core.ExecuteScriptAsync("fetch('/api/v2/home/sections/sample/items',{headers:{'X-Profile-Id':'one','X-Silo-Device-Id':'fixture',Authorization:'fixture'}})");
+                        await SpotlightButtons(form);
+                        if(form.ThemeLink("https://invalid.example/#furrow-theme-Panorama") || form.ThemeLink(url+"#furrow-theme-Unknown"))
                             throw new Exception("invalid theme origin or name");
                         await core.ExecuteScriptAsync("document.querySelector('.fr-editor').close()");
+                        await core.ExecuteScriptAsync(@"{const row=document.querySelector('section.section-row');
+                          for(let i=1;i<=2;i++){
+                            const id='episode:'+i,card=document.createElement('article');
+                            card.innerHTML='<a href=/item/'+id+'><img src=/poster>Secret</a>';
+                            row.append(card);
+                            furrowCatalogue.set(id,{title:'Secret',series_title:'Adventure',type:'episode',runtime:20,series_id:'series:sample',
+                              season_number:1,episode_number:i,position_seconds:i===1?600:0,user_state:{played:false}});
+                          }
+                          window.dispatchEvent(new Event('furrow-items'));}");
+                        await Task.Delay(400);
+                        var planner=await core.ExecuteScriptAsync(@"(()=>{
+                          try{
+                          const nav=document.querySelector('.fr-nav'),dialog=document.querySelector('.fr-editor');
+                          nav.lastChild.click();dialog.querySelector('label input').click();
+                          const masked=document.querySelectorAll('article[data-fr-masked]').length===2;
+                          dialog.close();nav.querySelector('.fr-plan-open').click();dialog.querySelector('.fr-plan-finish').click();
+                          const combo=[...dialog.querySelectorAll('.fr-programme')].some(b=>b.textContent.includes('E1–2')&&b.textContent.includes('30 min'));
+                          const hidden=!dialog.textContent.includes('Secret');
+                          dialog.close();nav.querySelector('.fr-plan-open').click();dialog.querySelector('.fr-plan-channels').click();
+                          const guide=dialog.querySelectorAll('progress').length>=2&&dialog.textContent.includes('Comedy')&&!dialog.textContent.includes('Secret');
+                          dialog.close();nav.lastChild.click();dialog.querySelector('label input').click();dialog.close();
+                          const cleared=!document.querySelector('[data-fr-masked]');
+                          return masked&&combo&&hidden&&guide&&cleared?true:JSON.stringify({masked,combo,hidden,guide,cleared});
+                          }catch(e){const n=document.querySelector('.fr-nav');return e.message+' nav='+[...n.querySelectorAll('button')].map(b=>b.className+':'+b.textContent.trim()).join('|')+' editor='+document.querySelector('.fr-editor').innerText.slice(0,200)}
+                        })()");
+                        if(planner!="true")throw new Exception("planner, guide and shield "+planner);
+                        if(await core.ExecuteScriptAsync(@"(()=>{
+                          const v=document.createElement('video');
+                          Object.defineProperty(v,'currentTime',{value:22,writable:true});
+                          document.body.prepend(v);
+                          const sub=v.addTextTrack('subtitles','English','en');sub.mode='disabled';
+                          frControl('replay');
+                          const ok=v.currentTime===7&&sub.mode==='showing';
+                          v.currentTime=22;v.dispatchEvent(new Event('timeupdate'));v.remove();
+                          return ok&&sub.mode==='disabled';
+                        })()")!="true")throw new Exception("temporary subtitles");
+                        Console.WriteLine("PASS episode planner with partial progress, spoiler masking, channel guide and dialogue replay");
                         if(BufferTarget(8000000,false)!=30 || BufferTarget(50000000,false)!=75 || BufferTarget(10000,true)!=120)throw new Exception("buffer policy");
+                        var originalServer=form.server;
+                        form.server=new Uri("https://silo.ompremium.cc");
+                        bool routesShown=false;
+                        form.BeginInvoke(new Action(()=>{
+                            var routes=form.OwnedForms.Single(x=>x.Text.Contains("Omega routes"));
+                            routesShown=Buttons(routes).Count()==3 && Buttons(routes).Count(b=>b.Enabled)==2;
+                            routes.Close();
+                        }));
+                        try{Menu(form,"Omega routes and recovery");}
+                        finally{form.server=originalServer;}
+                        Check(routesShown,"Omega recovery menu and active route disabled");
                         form.SaveVerdict(new Uri("https://silo.ompremium.cc"),"155 / 649 / 479 Mbps");
                         if(!File.ReadAllText(form.routesFile).Contains("155 / 649 / 479"))throw new Exception("route memory");
                         await core.ExecuteScriptAsync("history.pushState({},null,'/item/movie:sample');window.onpopstate=()=>fetch('/api/v2/playback/start',{method:'POST'}).then(()=>fetch('/api/v2/stream/sample?test=signed')).then(r=>r.arrayBuffer())");
                         await Until(() => form.CurrentItem() == "movie:sample", "item for playback");
-                        form.PlayInWindow();
+                        Menu(form,"Play current");
                         await Until(() => form.mpv != IntPtr.Zero && form.position > 0 && form.Number("width") > 0, "in-window mpv video over loopback");
                         if(form.delivery!="original_http")throw new Exception("201 playback response not accepted");
+                        await PlayerControls(form);
+                        Check(form.Shortcut(Keys.B),"bookmark shortcut");
+                        await Until(()=>form.studioStatus!=null&&form.studioStatus.Text.Contains("Saved"),"mpv bookmark");
+                        Check(form.Shortcut(Keys.F9),"director shortcut");
+                        await Until(()=>form.studioStatus.Text.Contains("Test film"),"mpv credits");
+                        form.studioUntil=DateTime.MinValue;
                         form.ReadWatch(@"{""content_id"":""movie:sample"",""title"":""Fixture"",""intro"":{""start_seconds"":0,""end_seconds"":25},""credits"":{""start_seconds"":0.1}}");
                         form.hasNext=true;
                         if(!form.hud.Intro || !form.hud.UpNext)throw new Exception("marker state");
@@ -271,7 +523,27 @@ namespace Furrow.SiloDev
                             return valid && played && paused && clicked && ended && !v.hasOwnProperty('currentTime');
                         })()")!="true")throw new Exception("Silo clock");
                         Console.WriteLine("PASS native overlay, menus, marker windows, Silo clock, pause, next and completion");
-                        form.PlaybackStatus();
+                        // The clock contract test released its adapter. Bind a new one for HUD actions.
+                        await core.ExecuteScriptAsync(Resource("Clock",false));
+                        await core.ExecuteScriptAsync(@"{
+                            const button=document.createElement('button');
+                            button.ariaLabel='Next episode';window.episodeClicks=0;
+                            button.onclick=()=>window.episodeClicks++;
+                            document.body.append(button);
+                        }");
+                        form.introEnd=0;
+                        foreach(var control in new[]{"Next episode","Up next","More"}){
+                            form.hasNext=true;
+                            if(control=="More")form.hud.Press("More");
+                            form.hud.Press(control=="More"?"Next episode":control);
+                            for(int step=0;step<50 && await core.ExecuteScriptAsync("episodeClicks")=="0";step++)await Task.Delay(50);
+                            var observed=await core.ExecuteScriptAsync("window.episodeClicks");
+                            Check(observed=="1","next episode via "+control+" clicks="+observed);
+                            await core.ExecuteScriptAsync("episodeClicks=0");
+                        }
+                        await core.ExecuteScriptAsync("document.querySelector('button[aria-label=\"Next episode\"]').remove()");
+                        form.Command("set","pause","no");
+                        Menu(form,"Playback status");
                         if(!form.inspector.Visible || !form.inspector.Text.Contains("Buffer"))throw new Exception("inspector");
                         form.PlaybackStatus();
                         form.directOnly=true;
@@ -291,7 +563,7 @@ namespace Furrow.SiloDev
                         await Until(() => form.Number("pause")==1, "media key pause");
                         form.Shortcut(Keys.MediaPlayPause);
                         await Until(() => form.Number("pause")==0, "media key resume");
-                        form.WebPlayer();
+                        form.hud.Press("More");form.hud.Press("Switch to web");
                         if (!form.fallback.Visible || form.controls != null) throw new Exception("browser badge or controls cleanup");
                         if (RateError(23,23.976)>0.0001 || RateError(60,24)<0.01 || RateError(120,24)>0.0001) throw new Exception("rate matching");
                         form.preferMpv=true;form.ApplyOptions(true);
@@ -348,10 +620,54 @@ namespace Furrow.SiloDev
                             const skipped=document.activeElement!==skip;skip.focus();
                             const accessible=document.activeElement===skip;skip.remove();return skipped&&accessible;
                         })()")!="true")throw new Exception("skip link focus");
-                        form.ShowDownloads();
+                        Menu(form,"Downloads");
                         await Until(()=>form.ownerKey!="" && !form.working,"single sign-in downloads");
-                        if((await form.Request("season",new {item="episode:one"})).episodes.Length!=2)throw new Exception("season list");
-                        await form.QueueMovie("movie:sample");
+                        form.ClientSize=new System.Drawing.Size(1240,720);
+                        foreach(int i in new[]{1,2,3,0}){
+                            form.SelectTheme(i);
+                            Check(form.downloadPanel.BackColor==RGB(themes[i].Base) && form.shelfBack.BackColor==RGB(themes[i].Raised),"downloads palette "+themes[i].Name);
+                            CapturePanel(form.downloadPanel,"downloads-"+i);
+                        }
+                        if((await form.Request("season",new {item="episode:1"})).episodes.Length!=4)throw new Exception("season list");
+                        form.shelfSettings.PerformClick();
+                        if(!form.showSmart || form.library.Controls.Count<2)throw new Exception("smart shelf");
+                        var originalLimit=form.ReadSmart().limit;
+                        for(int step=0;step<6;step++){
+                            Shelf(form,"Smart limit");
+                            Check((form.ReadSmart().limit==originalLimit)==(step==5),"quota cycle "+step);
+                        }
+                        form.shelfSettings.PerformClick();
+                        if(form.showSmart || form.library.Controls.Count==0)throw new Exception("empty shelf");
+                        Shelf(form,"Return to library");
+                        Check(form.downloadPanel==null,"empty shelf returns to library");
+                        form.Shortcut(Keys.Control|Keys.D);
+                        await Until(()=>form.downloadPanel!=null && form.library.Controls.Count>0 && !form.working,"open shelf with Ctrl+D");
+                        await EpisodeButtons(form);
+                        var smart=form.ReadSmart();
+                        smart.limit=5;
+                        smart.shows.Add(new Follow{item="episode:1",series="series:sample",title="Demo series"});
+                        form.WriteSmart(smart);
+                        if(form.ReadSmart().shows.Single().series!="series:sample" || form.SmartFree(null)!=5368709120L)throw new Exception("smart settings");
+                        var plan=await form.Request("smart",new {item="episode:1"});
+                        if(!plan.episodes.SequenceEqual(new[]{"episode:1","episode:2","episode:3"}))throw new Exception("first three episodes");
+                        smartFixture=true;
+                        await form.RefreshDownloads();
+                        var initial=form.Records().ToArray();
+                        if(initial.Length!=3 || initial.Any(x=>!x.ready || x.smart!="series:sample"))throw new Exception("smart transfers");
+                        var watchedFile=form.MediaFile(initial.Single(x=>x.item=="episode:1"));
+                        watchedFirst=true;
+                        plan=await form.Request("smart",new {item="episode:1"});
+                        if(plan.watched.Single()!="episode:1" || !plan.episodes.SequenceEqual(new[]{"episode:2","episode:3","episode:4"}))throw new Exception("episode rotation");
+                        await form.RefreshDownloads();
+                        if(File.Exists(watchedFile) || !form.Records().Select(x=>x.item).OrderBy(x=>x).SequenceEqual(plan.episodes))
+                            throw new Exception("watched episode replacement");
+                        foreach(var record in form.Records().ToArray())await form.DeleteDownload(record);
+                        smartFixture=false;
+                        form.transfer=null;
+                        smart.shows.Clear();form.WriteSmart(smart);
+                        Console.WriteLine("PASS Smart Downloads quota, profile settings and watched episode rotation");
+                        form.RenderLibrary();Shelf(form,"Download current title");
+                        await Until(()=>!form.working && form.Records().Any(x=>x.ready),"download button completed");
                         form.transfer=null;
                         if((await form.Request("list",new {})).rows.Single().size!=2184949198L)throw new Exception("large download size");
                         var saved=form.Records().Single();
@@ -361,30 +677,110 @@ namespace Furrow.SiloDev
                         File.Move(path,path+".part");
                         File.WriteAllBytes(path+".part",original.Take(16).ToArray());
                         saved.ready=false;saved.validator="\"fixture\"";
-                        await form.Transfer(saved);
+                        form.SaveRecord(saved);form.RenderLibrary();Shelf(form,"Resume download");
+                        await Until(()=>!form.working && form.Records().Single().ready,"resume partial download button");
                         form.transfer=null;
                         if(!File.ReadAllBytes(path).SequenceEqual(original))throw new Exception("resumed file mismatch");
-                        form.PlayLocal(saved);
+                        form.RenderLibrary();Shelf(form,"Play");
                         await Until(()=>form.mpv!=IntPtr.Zero && form.Number("width")>0 && form.position>0,"download playback in same window");
                         if(!form.TaskbarMessage(Message.Create(form.Handle,0x111,new IntPtr((0x1800<<16)|3201),IntPtr.Zero)))throw new Exception("thumbnail command");
                         await Until(()=>form.Number("pause")==1,"taskbar pause command");
-                        form.FinishTitle();
+                        form.introStart=0;form.introEnd=5;
+                        form.hud.Press("Skip intro");
+                        await Until(()=>Math.Abs(form.Number("time-pos")-5)<1,"skip intro marker");
+                        form.introEnd=0;
+                        form.hud.Press("30 seconds");
+                        await Until(()=>form.Number("time-pos")>=34,"skip ahead");
+                        form.hud.Press("-10 seconds");
+                        await Until(()=>Math.Abs(form.Number("time-pos")-25)<3,"skip back");
+                        form.hud.SeekTo(50);
+                        await Until(()=>Math.Abs(form.Number("time-pos")-30)<2,"seek bar midpoint");
+                        form.hud.SeekTo(0);
+                        await Until(()=>form.Number("time-pos")<2,"return to start");
+                        form.hud.Press("Play");
+                        await Until(()=>form.Number("time-pos")>0,"advance for replay");
+                        form.hud.Press("Pause");
+                        var caption=Path.Combine(form.home,"dialogue.srt");
+                        File.WriteAllText(caption,"1\r\n00:00:00,000 --> 00:00:30,000\r\nDialogue\r\n");
+                        form.Command("sub-add",caption,"select");
+                        await Until(()=>form.Property("sid")=="1","local subtitle fixture");
+                        form.hud.Press("Subtitles");form.hud.Press("Off");
+                        await Until(()=>form.Property("sid")=="no","subtitles off");
+                        form.hud.Press("More");form.hud.Press("What did they say");
+                        await Until(()=>form.Property("sid")=="1" && form.replayEnd>0,"mpv temporary subtitles");
+                        form.Command("set","pause","no");
+                        await Until(()=>form.replayEnd<0 && form.Property("sid")=="no","mpv subtitle restoration");
+                        form.hud.Press("Back");
                         await Until(()=>form.mpv==IntPtr.Zero && !form.working && synced,"offline progress sync");
-                        form.CloseDownloads();
+                        var progress=form.Records().Single();
+                        progress.duration=60;progress.seconds=12;form.SaveRecord(progress);form.RenderLibrary();
+                        File.WriteAllLines(form.RoutineFile,new[]{"True","Night",""});
+                        Shelf(form,"Resume");
+                        await Until(()=>form.mpv!=IntPtr.Zero && form.Number("time-pos")>=11,"resume at saved position");
+                        Check(form.FormBorderStyle==FormBorderStyle.None&&form.Number("volume")==40,"cinema fullscreen and night audio");
+                        form.hud.Press("Back");
+                        await Until(()=>form.mpv==IntPtr.Zero && !form.working,"close resumed playback");
+                        Check(form.FormBorderStyle!=FormBorderStyle.None,"restore window after cinema");
+                        File.Delete(form.RoutineFile);
+                        form.shelfBack.PerformClick();
+                        Check(form.downloadPanel==null,"shelf Back");
                         if(Directory.Exists(Path.Combine(Application.StartupPath,"Native")))throw new Exception("Unexpected companion");
                         Console.WriteLine("PASS standalone Windows image");
+                        await core.ExecuteScriptAsync(@"history.pushState({},null,'/');
+                          document.body.innerHTML='<main><section class=section-row><h2>Films</h2></section></main>';
+                          for(const n of [1,2]){
+                            const id='movie:'+n;
+                            furrowCatalogue.set(id,{type:'movie',title:'Film '+n,runtime:20,genres:['Drama'],user_state:{played:false}});
+                            document.querySelector('section').insertAdjacentHTML('beforeend','<a href=/item/'+id+'><img src=/poster></a>');
+                          }
+                          window.dispatchEvent(new Event('furrow-items'));");
+                        await Task.Delay(500);
+                        Check(await core.ExecuteScriptAsync(@"(()=>{
+                          const title=()=>document.querySelector('.fr-title').textContent;
+                          const before=title();
+                          document.querySelector('.fr-step button:last-child').click();
+                          const after=title();
+                          document.querySelector('.fr-step button:first-child').click();
+                          return after!==before && title()===before;
+                        })()")=="true","spotlight previous and next");
+                        await core.ExecuteScriptAsync("document.querySelector('.fr-plan-open').click();document.querySelector('.fr-plan-channels').click();document.querySelector('.fr-programme').click()");
+                        await Until(()=>form.watchPage!=null && form.watchPage.Contains("/watch/movie:"),"join live programme");
+                        await Task.Delay(550);
+                        if(await core.ExecuteScriptAsync(@"(()=>{
+                            const v=document.createElement('video');
+                            Object.defineProperties(v,{duration:{value:1200},currentTime:{value:-1,writable:true}});
+                            document.body.prepend(v);v.dispatchEvent(new Event('loadedmetadata'));
+                            return v.currentTime>=0 && v.currentTime<1200;
+                          })()")!="true")throw new Exception("join offset");
+                        var previous=form.watchPage;
+                        await core.ExecuteScriptAsync("document.querySelector('video').dispatchEvent(new Event('ended'))");
+                        await Until(()=>form.watchPage!=null && form.watchPage!=previous,"channel auto advance");
+                        await Task.Delay(550);
+                        if(await core.ExecuteScriptAsync("frSurf(1)")!="true")throw new Exception("channel change");
+                        await Task.Delay(550);
+                        if(await core.ExecuteScriptAsync("JSON.parse(sessionStorage.getItem('furrow.tuned.v1')).index")!="1")throw new Exception("channel selection");
+                        Console.WriteLine("PASS channel offset and surfing");
+                        await StudioPlayback(form);
                         listener.Stop();
                         try { await serving; } catch (Exception) { if (listener.Server.IsBound) throw; }
-                        form.Shortcut(Keys.Control | Keys.L);
+                        Menu(form,"Change server");
                         form.connect.PerformClick();
                         await Until(() => form.setup.Visible && form.status.Text.Contains("failed"), "offline recovery");
-                        form.ShowDownloads();
+                        form.downloads.PerformClick();
                         await Until(()=>form.ownerKey=="" && !form.working && form.downloadPanel!=null,"offline library");
                         if(!form.Records().Single().ready)throw new Exception("offline shelf lost");
-                        form.CloseDownloads();
+                        form.testAnswers.Enqueue(false);
+                        Shelf(form,"Remove");
+                        Check(form.Records().Single().ready && form.testAnswers.Count==0,"cancel offline removal");
+                        form.testAnswers.Enqueue(true);Shelf(form,"Remove");
+                        await Until(()=>!form.working && !form.Records().Any(),"remove offline copy");
+                        Shelf(form,"Return to setup");
+                        Check(form.downloadPanel==null && form.setup.Visible,"return to setup");
+                        Check(!browserFailed,"WebView2 process health");
+                        Console.WriteLine("PASS end-to-end complete");
                         result = 0;
                     }
-                    catch (Exception e) { Console.Error.WriteLine(e + " " + form.status.Text); }
+                    catch (Exception e) { Console.Error.WriteLine(e + " " + form.status.Text+" "+(form.transferStatus==null?"":form.transferStatus.Text)); }
                     finally { form.Close(); }
                 };
                 Application.Run(form);

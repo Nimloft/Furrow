@@ -12,13 +12,54 @@ identity as 0.9.0, but the new profile needs a fresh Silo sign-in.
 
 ## Home
 
-Furrow adds its own featured panel and navigation above Silo's home rows.
-Use Customise to change row order, visibility, size and corners. These
+Furrow uses the server’s real navigation inside Menu on desktop screens.
+It keeps the account, library links and Silo-specific controls available.
+The Home bar has Browse, Plan, Cinema, Downloads and Customise. Plan opens
+Tonight's pick, Finish by and Channels. Studio opens full screen.
+Use Customise to change row order, visibility, size and card presentation.
+Theme uses the selected layout, Clean removes decorative caption styling
+and Art only hides recognised captions while retaining playback actions. These
 preferences are local to this browser and server. Reset layout in Customise.
 
-Choose Noir, Lagoon or Velvet under Customise → Colour theme or F2 →
-Colour theme. This setting follows the Windows dev profile across servers.
+Choose Press Play (the default), Cassette, Junction or Panorama under
+Customise → Theme or F2 → Theme. This setting follows the Windows dev
+profile across servers. Profiles with a retired theme fall back to Press Play.
+Press Play pairs its feature with a resume tile. When Continue Watching
+starts with the same title, the tile shows a daily Tonight's pick instead.
+Cassette puts a framed cover
+beside the title. Junction has a desktop rail and a Finish by shortcut.
+Panorama overlays a dock of playable thumbnails on the full backdrop.
 F2 → Restore Silo appearance returns to the server layout and styling.
+
+### Live theme previews
+
+On Home press F7 or select **Customise → Preview 10 new themes**.
+The gallery uses your loaded Home artwork, titles and library destinations.
+Use **All 10** to compare layouts, or the arrow keys to step through them.
+**Change film** rotates the featured title. The Menu in a single preview
+shows its proposed navigation. The other playback and navigation controls
+are illustrative. Pick up to three, compare them, then use **Copy three**
+to share your choices. Only the pick numbers are saved locally for this
+server. Closing the gallery leaves your active theme unchanged.
+
+### Customisation boundaries
+
+- Furrow draws the Windows server setup and download library locally.
+  Ctrl+L opens setup, including a theme selector. Ctrl+D opens local
+  storage, playback actions and Smart Downloads.
+- The desktop drawer reuses the original navigation in place. At widths
+  below 760 CSS pixels, during web playback, or where a compatible
+  sidebar and main region cannot be found, Silo keeps its navigation.
+- The spotlight, resume tile and browsing tools are Furrow controls. The
+  shelves, catalogue, profile, search, title actions, forms, menus and
+  web player still run on the server's web client. Furrow styles known
+  controls and cards and leaves unknown components usable. Server changes
+  can require selector updates. Every Silo selector and label Furrow uses
+  is listed in hooks.json. F2 → Troubleshooting → Integration health shows
+  which ones the current page provides. Card styling depends on recognised artwork
+  and captions. Server artwork, permissions and stream formats are unchanged.
+- Hardware video surfaces, operating system windows and native dialogs
+  are outside the page stylesheet.
 
 The spotlight excludes Continue Watching and requires an unwatched
 status from Silo. Tonight's Pick filters movies in the loaded home rows
@@ -28,7 +69,32 @@ Cinema enlarges the featured art. Use left and right to browse, Esc to
 leave, or Trailers to open Silo's title page and look for trailer controls.
 The link relies on English labels and available trailers.
 
+### Planning and channels
+
+Finish by estimates what fits before a local deadline at normal speed.
+An earlier time means tomorrow. It uses unfinished movies and episodes
+with known runtimes in visible Home rows, subtracts saved progress and
+looks up following episodes in the same season. Selecting a combination
+starts the first episode or opens its details. Silo controls autoplay.
+
+Channels builds looping schedules from visible Home titles with known
+runtimes, grouped by type and genre. Select a channel to join in progress.
+Page Up and Page Down change channels. Clicking the right stick advances
+one channel. Go back to leave. The guide follows the local clock and uses
+catalogue runtimes. Silo can record channel viewing in watch history.
+
+Customise → Spoiler Shield masks recognised episode cards and detail
+artwork until Silo reports the episode or its predecessor as watched.
+Unknown progress is treated conservatively. The shield depends on Silo
+markup and metadata. It does not cover every server page or player overlay.
+
 ## Playback
+
+Press F6 or click the left stick to replay the last 15 seconds. What did
+they say? is also available in mpv’s More menu and F2 during web playback.
+Furrow temporarily enables an available subtitle track and restores the
+previous setting at the original playback position. Web playback requires
+a browser text track. If no track is available the replay still works.
 
 Silo's player is the default. WebView2 uses available GPU acceleration.
 Server-side hardware transcoding depends on the server configuration.
@@ -79,6 +145,24 @@ transfer one at a time. Re-select the season after pausing to finish the rest.
 Partial transfers resume if the server supports ranges and supplies a
 validator. Otherwise the file starts again.
 
+### Smart Downloads
+
+Open an episode, press Ctrl+D and choose **Follow from this episode**.
+Confirm to keep up to three unwatched episodes per show, starting with
+that episode. Furrow checks on opening Downloads, after local playback
+and periodically while browsing. The app must be running and signed in.
+Original-quality downloads can use metered data. Silo must permit downloads.
+
+The Smart limit button cycles through 5, 10, 20 (default), 50, 100 and
+200 GiB for the current profile and device. Reducing it keeps existing
+files and limits future transfers. Watched Smart copies are removed after
+progress sync and server confirmation. **Keep** converts a copy to a manual
+download. **Stop following** keeps existing files. Pause or refresh from
+Downloads. Manually removing a followed episode can trigger a new download
+on refresh if it is still unwatched.
+
+### Storage and controls
+
 Saved media stays in the Windows dev profile under Downloads, grouped
 by server, profile and device. Earlier companion files are not imported.
 If the saved server fails to connect, choose Downloads on the connection
@@ -110,8 +194,39 @@ route is available from F2 in the same session.
 
 Run `./scripts/windows/build-silo-dev.ps1` on Windows x64 with the
 Windows SDK, .NET Framework compiler and libmpv dependencies available.
-Each successful default build replaces the previous dev image. Use -Release -Version 0.9.1 with Inno Setup 6 to build an installer. Use -Test
-for an isolated loopback session, fixture UI tests and mpv runtime checks.
+Each successful default build replaces the previous dev image. Use -Preview
+for a separate build in dist/Furrow-preview while the original executable is
+in use, or -Folder name for dist/Furrow-name. All dev builds use the same local dev profile. Close the old window
+before launching the new executable. Use -Release -Version 0.9.1 with Inno Setup 6 to build an installer.
+
+## Troubleshooting
+
+F2 → Troubleshooting has Integration health, Copy diagnostics and Open log
+folder. The log is Logs\furrow.log in the profile folder, rotated at 1 MiB,
+with signed links and tokens redacted. Copy diagnostics adds versions,
+settings and hook health, removes the server address, and puts the result
+on the clipboard for an issue. To check a server's Silo web client for
+missing hooks without opening Furrow, run
+`./scripts/check-silo-hooks.ps1 -Server https://…`. See docs/ARCHITECTURE.md.
+
+Run the Windows end-to-end suite from the repository root.
+
+    ./scripts/windows/build-silo-dev.ps1 -Test
+
+The test build starts Furrow in an isolated profile with a local HTTP server.
+It exercises WinForms buttons and menus, WebView2 controls and the player's
+rendered hit targets. It checks setup, profile navigation, keyboard input,
+themes, home layout, filters, channels, playback, subtitle replay, season
+downloads, Smart Downloads, resume, progress sync and offline recovery.
+The player uses bundled and generated media. Confirmation responses for
+download operations are scripted only in the loopback test build.
+
+The run log is in build/reports/tests/furrow/end-to-end.log. CI and release
+runs upload it as furrow-end-to-end. Each PASS line describes a step, including
+repeated interactions. The completion marker and process exit code must both
+indicate success. Add assertions to EndToEnd.cs or EndToEnd.js when adding
+controls. The suite uses Silo fixtures and does not enumerate live server or
+admin actions, write to the system clipboard or run a real self-update.
 Set FURROW_CHECK_OMEGA=1 to additionally load the real test landing page.
 No bandwidth test runs automatically. Receiver output, HDR, actual mode
 changes and cross-host recovery require live verification.
