@@ -31,7 +31,7 @@
     const order = () => [...document.querySelectorAll('section.fr-row')].map(row=>row.style.order).join(',');
     click('.fr-sort button:last-child');
     require(order()==='1,0','Move down');
-    click('.fr-sort:nth-last-child(3) button:first-of-type');
+    click([...dialog.querySelectorAll('.fr-sort')].pop().querySelector('button'));
     require(order()==='0,1','Move up');
     click('.fr-editor .fr-large');
     click('.fr-editor>button:last-child');

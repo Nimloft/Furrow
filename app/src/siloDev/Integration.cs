@@ -38,7 +38,7 @@ namespace Furrow.SiloDev
             // of a client-rendered library. The route-specific overlay stays separate.
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "if(window===top && /^https?:$/.test(location.protocol))document.addEventListener('DOMContentLoaded',()=>{\n"+
-                "window.frHookList="+Resource("HookList",false)+";\n"+Resource("Hooks",false)+"\n"+
+                "window.frHookList="+Resource("HookList",false)+";\nwindow.frHookLabels="+Resource("HookLabels",false)+";\n"+Resource("Hooks",false)+"\n"+
                 Resource("Home",false)+"\n"+Resource("Controls",false)+"\n"+Resource("Studio",false)+"\n},{once:true})");
             string overlay=null;
             bool forOmega=false;

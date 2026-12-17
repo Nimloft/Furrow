@@ -153,7 +153,7 @@ namespace Furrow.SiloDev
                         await core.ExecuteScriptAsync("(()=>{const m=window.furrowCatalogue ||= new Map(),rows="+serializer.Serialize(items)+
                             ";for(const x of rows){for(const id of [x.content_id,x.play_content_id])if(id)m.set(id,{...m.get(id),...x})}window.dispatchEvent(new CustomEvent('furrow-items',{detail:rows}))})()");
                     }
-                }catch(Exception){ /* Silo's visible rows remain usable without extra metadata. */ }
+                }catch(Exception x){ Log("Catalogue capture skipped: "+x.GetType().Name+": "+x.Message); /* Silo's visible rows remain usable without extra metadata. */ }
             };
         }
 

@@ -14,14 +14,39 @@
     const re=new RegExp(h.route||'^/'),path=location.pathname;
     return re.test(path)||re.test(path.replace(/^\/[^/]+(?=\/)/,''));
   };
+  // Silo translates its labels. hookLabels.json holds every language's text for
+  // the message keys a hook names (scripts/check-silo-hooks.ps1 -UpdateLabels).
+  // A prefix keeps its separator ("Subtitles, "), so "Subtitles tools" is not a match.
+  const lower=s=>(s||'').normalize('NFC').trim().toLocaleLowerCase();
+  const bare=s=>lower(s).replace(/[\s,:;.…]+$/,'');
+  const labelSets=new Map(list.filter(h=>h.labels).map(h=>{
+    const texts=h.labels.flatMap(k=>(window.frHookLabels||{})[k]||[]).filter(Boolean);
+    return [h.name,texts.map(t=>({full:lower(t),bare:bare(t)})).filter(t=>t.bare)];
+  }));
+  const label=(h,e)=>(h.attr==='aria-label'?e.getAttribute('aria-label'):(e.getAttribute('aria-label')||e.innerText||e.textContent))||'';
+  function translated(h,root){
+    const texts=labelSets.get(h.name);
+    if(!texts?.length)return [];
+    return [...root.querySelectorAll(h.within||'*')].filter(e=>{
+      const raw=label(h,e),value=bare(raw);
+      return value && texts.some(t=>value===t.bare||(h.match==='prefix'&&lower(raw).startsWith(t.full)));
+    });
+  }
   function all(name,root=document){
     const h=byName.get(name);
     if(!h)return [];
+    let found;
     if(h.text){
       const re=new RegExp(h.text,'i');
-      return [...root.querySelectorAll(h.within||'*')].filter(e=>re.test((e.getAttribute('aria-label')||e.innerText||e.textContent||'').trim()));
+      found=[...root.querySelectorAll(h.within||'*')].filter(e=>re.test(label(h,e).trim()));
+    }else{
+      try{found=[...root.querySelectorAll(h.selector)]}catch{found=[]}
     }
-    try{return [...root.querySelectorAll(h.selector)]}catch{return []}
+    if(!h.labels)return found;
+    const extra=translated(h,root).filter(e=>!found.includes(e));
+    if(!extra.length)return found;
+    // Keep document order so find() returns the first match on the page.
+    return [...found,...extra].sort((a,b)=>a===b?0:a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
   }
   const find=(name,root)=>all(name,root)[0]||null;
   let dirty=false;

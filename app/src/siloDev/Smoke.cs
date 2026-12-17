@@ -14,6 +14,8 @@ namespace Furrow.SiloDev
         partial class Smoke
         {
             static int radarChecks,streamChecks;
+            static string spoilerPuts="";
+            static bool spoilerImages;
             static int brightness=172;
             static int version = 1;
             static bool registered,completed,synced,watchedFirst,smartFixture;
@@ -53,6 +55,25 @@ namespace Furrow.SiloDev
                         }
                         var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"on\":true,\"bri\":"+brightness+"}");
                         await stream.WriteAsync(response,0,response.Length);continue;
+                    }
+                    if(request.Contains(" /api/v2/settings/values/")){
+                        // Silo's per-profile spoiler switches: images start off, overviews already on.
+                        string body="{}";
+                        if(request.StartsWith("GET /api/v2/settings/values/effective?"))
+                            body="{\"items\":[{\"key\":\"catalog.hide_unwatched_episode_images\",\"value\":"+(spoilerImages?"true":"false")+",\"source\":\"profile\"},"+
+                                 "{\"key\":\"catalog.hide_unwatched_episode_overviews\",\"value\":true,\"source\":\"profile\"}]}";
+                        else if(request.StartsWith("PUT ")){
+                            var bytes=new char[contentLength];
+                            await reader.ReadBlockAsync(bytes,0,contentLength);
+                            var key=request.Split(' ')[1].Split('?')[0].Split('/').Last();
+                            var on=new string(bytes).Contains("true");
+                            if(key=="catalog.hide_unwatched_episode_images")spoilerImages=on;
+                            spoilerPuts+=key.Replace("catalog.hide_unwatched_episode_","")+"="+on.ToString().ToLowerInvariant()+(request.Contains("scope=profile&profile_id=one")?"":"!scope")+";";
+                        }
+                        var settingsBody=Encoding.UTF8.GetBytes(body);
+                        var head=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+settingsBody.Length+"\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(head,0,head.Length);await stream.WriteAsync(settingsBody,0,settingsBody.Length);
+                        continue;
                     }
                     if(request.StartsWith("GET /api/v2/catalog/items/series:shield/episodes ")){
                         // Silo's title-page episode row: two seasons, IDs without an "episode:" prefix.
@@ -134,9 +155,21 @@ namespace Furrow.SiloDev
                 throw new Exception(description);
             }
 
+            // Wait for a page condition instead of a fixed delay. The check that
+            // follows still decides pass or fail; this only stops waiting early.
+            static async Task WaitFor(Microsoft.Web.WebView2.Core.CoreWebView2 core, string condition, int timeout = 5000)
+            {
+                for (int waited = 0; waited < timeout; waited += 50)
+                {
+                    if (await core.ExecuteScriptAsync("(()=>{try{return !!(" + condition + ")}catch(e){return false}})()") == "true") return;
+                    await Task.Delay(50);
+                }
+            }
+
             [STAThread]
             static int Main()
             {
+                var started = DateTime.UtcNow;
                 // Published 0.9.0 fixture verifies compatibility with the existing release key.
                 var sums=Encoding.ASCII.GetBytes("30316a14b056d74ceddee9ae8f9016e2bbed7526119c7b6eed8754be383db87c  Furrow-0.9.0-Setup.exe\n30316a14b056d74ceddee9ae8f9016e2bbed7526119c7b6eed8754be383db87c  Furrow-Setup.exe\n");
                 const string sig="whaUZ73atr+vYuDrIRgTmsTdshca6OH0S5kNWw+akPqvbQNXBiROr6BN8T/tn5NHYeVm2C2XdEL8w/yQLR++Cg==";
@@ -180,7 +213,7 @@ namespace Furrow.SiloDev
                         bool browserFailed=false;
                         core.ProcessFailed += (s,e) => {
                             browserFailed=true;
-                            Console.Error.WriteLine("Browser failure " + e.ProcessFailedKind + " " + e.Reason + " " + e.ExitCode);
+                            Console.Error.WriteLine("Browser failure " + e.ProcessFailedKind + " " + e.Reason + " " + e.ExitCode + " " + e.ProcessDescription + " " + e.FailureSourceModulePath);
                         };
 
                         await Until(() => core.DocumentTitle == "Silo 1" && File.Exists(form.ServerFile) && File.ReadAllText(form.ServerFile) == url, "base path and saved address");
@@ -248,7 +281,7 @@ namespace Furrow.SiloDev
                         }
                         if (await core.ExecuteScriptAsync("!!document.querySelector('#furrow-omega')") != "false") throw new Exception("unexpected Omega link");
                         await core.ExecuteScriptAsync(Overlay(true));
-                        await Task.Delay(350);
+                        await WaitFor(core,"document.querySelectorAll('#furrow-omega').length===1 && document.querySelector('img').alt==='Furrow'");
                         if (await core.ExecuteScriptAsync("document.querySelectorAll('#furrow-omega').length===1 && document.querySelector('img').alt==='Furrow'") != "true") throw new Exception("branding and Omega");
                         using(var shot = File.Create(Path.Combine(reportDir,"Settings.png")))
                             await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, shot);
@@ -394,6 +427,14 @@ namespace Furrow.SiloDev
                         var health=await form.ReadHealth();
                         Check(health!=null && health.Any(h=>h.name=="homeRows"&&h.found==true) && !health.Any(h=>h.found==false&&!h.optional),
                             "integration health on Home"+(health==null?" unavailable":string.Concat(health.Where(h=>h.found==false&&!h.optional).Select(h=>" missing "+h.name))));
+                        Check(await core.ExecuteScriptAsync(@"(()=>{
+                          const box=document.createElement('div');
+                          box.innerHTML='<button aria-label=""N\u00e4chste Folge""></button><button aria-label=""Untertitel, Aus""></button><button aria-label=""Untertitel-Werkzeuge""></button>';
+                          document.body.append(box);
+                          const next=frHooks.find('nextEpisode',box),subs=frHooks.all('subtitles',box);
+                          box.remove();
+                          return next===box.children[0]&&subs.length===1&&subs[0]===box.children[1];
+                        })()")=="true","hooks match Silo's translated player labels");
                         Check(Redact("GET https://media.test/a.mkv?sig=abcdef123456 ok")=="GET https://media.test/a.mkv?… ok" &&
                             Redact("Authorization: Bearer abcdefghijklmnop")=="Authorization: Bearer …","diagnostic log redaction");
                         var controlsResult=await core.ExecuteScriptAsync(Resource("EndToEnd",false));
@@ -496,13 +537,16 @@ namespace Furrow.SiloDev
                           history.pushState({},null,'/');window.dispatchEvent(new Event('popstate'));
                           return true;
                         })()")=="true","leave shield title page");
-                        await Task.Delay(300);
+                        await WaitFor(core,"document.querySelector('.fr-nav')");
                         Check(await core.ExecuteScriptAsync(@"(()=>{
                           const nav=document.querySelector('.fr-nav'),dialog=document.querySelector('.fr-editor');
                           if(!nav)return false;
                           nav.lastChild.click();dialog.querySelector('label input').click();dialog.close();
                           return !document.querySelector('[data-fr-masked]');
                         })()")=="true","Spoiler Shield off again");
+                        for(int i=0;i<60&&(spoilerImages||!spoilerPuts.EndsWith("images=false;"));i++)await Task.Delay(50);
+                        Check(spoilerPuts.Contains("images=true;") && spoilerPuts.EndsWith("images=false;") && !spoilerPuts.Contains("overviews") && !spoilerPuts.Contains("!scope") && !spoilerImages,
+                            "Spoiler Shield switches Silo's own setting on and restores only what it changed: "+spoilerPuts);
                         if(await core.ExecuteScriptAsync(@"(()=>{
                           const v=document.createElement('video');
                           Object.defineProperty(v,'currentTime',{value:22,writable:true});
@@ -624,7 +668,7 @@ namespace Furrow.SiloDev
                         form.ObserveMedia(new Uri(url + "second.mp4"),"video/mp4");
                         if (await form.ResolveMedia(form.watchPage) != null) throw new Exception("ambiguous media");
                         Console.WriteLine("PASS segment exclusion and ambiguous media");
-                        await Task.Delay(1600);
+                        for(int waited=0;waited<4000&&core.IsMuted;waited+=50)await Task.Delay(50);
                         if (core.IsMuted) throw new Exception("web player still muted after playback");
                         form.mpv = mpv_create();
                         form.passthrough = form.exclusive = true;
@@ -798,7 +842,7 @@ namespace Furrow.SiloDev
                         await Until(()=>form.watchPage!=null && form.watchPage!=previous,"channel auto advance");
                         await Task.Delay(550);
                         if(await core.ExecuteScriptAsync("frSurf(1)")!="true")throw new Exception("channel change");
-                        await Task.Delay(550);
+                        await WaitFor(core,"JSON.parse(sessionStorage.getItem('furrow.tuned.v1')).index===1");
                         if(await core.ExecuteScriptAsync("JSON.parse(sessionStorage.getItem('furrow.tuned.v1')).index")!="1")throw new Exception("channel selection");
                         Console.WriteLine("PASS channel offset and surfing");
                         await StudioPlayback(form);
@@ -822,7 +866,12 @@ namespace Furrow.SiloDev
                         result = 0;
                     }
                     catch (Exception e) { Console.Error.WriteLine(e + " " + form.status.Text+" "+(form.transferStatus==null?"":form.transferStatus.Text)); }
-                    finally { form.Close(); }
+                    finally {
+                        // Keep WebView2 minidumps from this run with the test log.
+                        foreach (var dump in CrashReports(form.home).Where(f => f.LastWriteTimeUtc > started))
+                            try { dump.CopyTo(Path.Combine(reportDir, dump.Name), true); Console.Error.WriteLine("Kept crash report " + dump.Name); } catch (IOException) { }
+                        form.Close();
+                    }
                 };
                 Application.Run(form);
                 return result;

@@ -55,7 +55,9 @@ server. Closing the gallery leaves your active theme unchanged.
   web player still run on the server's web client. Furrow styles known
   controls and cards and leaves unknown components usable. Server changes
   can require selector updates. Every Silo selector and label Furrow uses
-  is listed in hooks.json. F2 → Troubleshooting → Integration health shows
+  is listed in hooks.json. Translated labels come from hookLabels.json,
+  which `scripts/check-silo-hooks.ps1 -UpdateLabels` regenerates from a
+  server. F2 → Troubleshooting → Integration health shows
   which ones the current page provides. Card styling depends on recognised artwork
   and captions. Server artwork, permissions and stream formats are unchanged.
 - Hardware video surfaces, operating system windows and native dialogs
@@ -89,6 +91,9 @@ Unknown progress is treated conservatively. On a title page, Furrow reads
 watch state from the episode list Silo loads for it, and matches the
 previous episode within the same season. The shield depends on Silo
 markup and metadata. It does not cover every server page or player overlay.
+Turning it on also enables Silo's own "Blur unwatched episode images" and
+"Hide unwatched episode descriptions" for the profile, which apply in every
+Silo app. Turning it off reverts only the switches Furrow enabled.
 
 ## Playback
 
@@ -199,7 +204,7 @@ Windows SDK, .NET Framework compiler and libmpv dependencies available.
 Each successful default build replaces the previous dev image. Use -Preview
 for a separate build in dist/Furrow-preview while the original executable is
 in use, or -Folder name for dist/Furrow-name. All dev builds use the same local dev profile. Close the old window
-before launching the new executable. Use -Release -Version 0.9.1 with Inno Setup 6 to build an installer.
+before launching the new executable. Use -Release -Version 0.9.2 with Inno Setup 6 to build an installer.
 
 ## Troubleshooting
 

@@ -103,10 +103,29 @@
       line.append(visible,el('span','fr-grow',rowName(row)),up,down);editor.append(line);
     });
     const shield=el('input','');shield.type='checkbox';shield.checked=!!prefs.shield;
-    shield.onchange=()=>{prefs.shield=shield.checked;save();maskEpisodes();refresh()};
+    const note=el('small','fr-shield-note','');
+    shield.onchange=()=>{prefs.shield=shield.checked;save();maskEpisodes();refresh();siloSpoilers(shield.checked,note)};
     const guard=el('label','fr-line','Spoiler Shield · hide future episode details');
-    guard.prepend(shield);editor.append(guard);
-    editor.append(button('Reset layout',()=>{for(const k of Object.keys(prefs)) delete prefs[k];save();maskEpisodes();applyRows();refresh();edit()}));
+    guard.prepend(shield);editor.append(guard,note);
+    editor.append(button('Reset layout',()=>{const kept=prefs.siloSpoilers;siloSpoilers(false);for(const k of Object.keys(prefs)) delete prefs[k];if(kept)prefs.siloSpoilers=kept;save();maskEpisodes();applyRows();refresh();edit()}));
+  }
+  // Silo can blur stills and hide descriptions itself, in all its apps and on
+  // pages Furrow does not mask. prefs.siloSpoilers lists the switches Furrow turned on.
+  // Calls run in order, so a quick on-off still restores what it changed.
+  let spoilerQueue=Promise.resolve();
+  function siloSpoilers(on,note){
+    if(!window.frOffline)return;
+    spoilerQueue=spoilerQueue.then(async()=>{
+      const off=prefs.siloSpoilers||[];
+      if(!on&&!off.length)return;
+      try{
+        const r=await window.frOffline.spoilers(on,on?undefined:off);
+        if(on)prefs.siloSpoilers=[...new Set([...off,...r.changed])];else delete prefs.siloSpoilers;
+        save();
+        if(note)note.textContent=!r.supported?'This Silo server has no spoiler settings of its own.':
+          on?'Silo also blurs unwatched episode images and descriptions in its own apps.':'Silo’s own spoiler settings are back as they were.';
+      }catch(e){if(note)note.textContent='Silo spoiler settings unchanged: '+e.message}
+    });
   }
   // Keep decoded artwork, focus and hover state while Silo fills other rows.
   function unchanged(previous,item){

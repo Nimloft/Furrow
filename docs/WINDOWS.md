@@ -47,14 +47,16 @@ Studio history, notes, subtitle samples, thumbnails and playlists use the Silo s
 
 - Furrow now loads your server's Silo interface and adds a custom home screen, four themes, Tonight’s Pick and Cinema Mode.
 - Choose Press Play (default), Cassette, Junction or Panorama from F2 → Theme. Use Menu for the server’s original navigation and profile. Customise controls captions and Spoiler Shield.
-- Use Finish by to plan around a deadline. Open Channels to join a programme already in progress and use Page Up or Page Down to surf.
+- Open **Plan** for Tonight’s Pick, Finish by (plan around a deadline) and Channels. In Channels, join a programme already in progress and use Page Up or Page Down to surf.
 - Press F6 to replay 15 seconds with temporary subtitles. Follow a show from an episode in Ctrl+D to keep three unwatched episodes offline within your Smart Downloads limit.
 - Silo is the default player. Choose mpv from F2 for hardware decoding, HDR, audio passthrough and display controls. F3 opens Playback Inspector.
 - Download movies, episodes and supported seasons with Ctrl+D. Open Downloads after reconnecting to sync offline progress.
+- Spoiler Shield (Customise) hides future episodes on Home and title pages and turns on Silo’s own spoiler settings for your profile.
+- If something looks wrong, **F2 → Troubleshooting** shows Integration health and copies redacted diagnostics for an issue report.
 - Use a gamepad, the F4 on-screen keyboard and Windows taskbar controls in the main window. Omega users can compare routes in Playback settings.
 - Furrow checks for updates at launch, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → Check for updates**.
 
-[Full changelog](https://github.com/minimalhandle/Furrow/blob/v0.9.1/CHANGELOG.md)
+[Full changelog](https://github.com/minimalhandle/Furrow/blob/v0.9.2/CHANGELOG.md)
 
 ## Local data
 

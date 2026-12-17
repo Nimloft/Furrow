@@ -166,6 +166,17 @@ namespace Furrow.SiloDev
                 var core = web.CoreWebView2;
                 core.Settings.IsWebMessageEnabled = false;
                 core.Settings.AreHostObjectsAllowed = false;
+                core.ProcessFailed += (s, e) => {
+                    Log("WebView2 " + e.ProcessFailedKind + ": " + e.Reason + ", exit " + e.ExitCode +
+                        (string.IsNullOrEmpty(e.ProcessDescription) ? "" : ", " + e.ProcessDescription) +
+                        (string.IsNullOrEmpty(e.FailureSourceModulePath) ? "" : ", in " + Path.GetFileName(e.FailureSourceModulePath)) +
+                        ". Crash reports: " + CrashReports(home).Length);
+                    // A dead page renderer leaves a blank window. Reloading starts a new one;
+                    // a browser process failure needs a restart and is only logged.
+                    if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited ||
+                        e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+                        BeginInvoke((Action)(() => { try { core.Reload(); } catch (Exception x) { Log("Reload after renderer failure: " + x.Message); } }));
+                };
                 await UpdateAppearance();
                 await InstallIntegration(core);
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(Resource("Offline",false));
@@ -211,6 +222,7 @@ namespace Furrow.SiloDev
                     {
                         if(styleKey==null)ApplyOptions(false);
                         if(splash.Visible)RevealWhenReady(startupTicket);
+                        LogMissingHooks();
                         try { File.WriteAllText(ServerFile, server.AbsoluteUri); }
                         catch (IOException) { Text = AppName+" | Could not save server"; }
                         catch (UnauthorizedAccessException) { Text = AppName+" | Could not save server"; }

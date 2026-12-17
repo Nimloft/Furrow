@@ -57,7 +57,7 @@ namespace Furrow.SiloDev
                         thumb.Save(stream,System.Drawing.Imaging.ImageFormat.Jpeg);
                         image="data:image/jpeg;base64,"+Convert.ToBase64String(stream.ToArray());
                     }
-                }catch(Exception){ /* A timestamp remains useful on protected output. */ }
+                }catch(Exception x){ Log("Studio frame capture failed, keeping timestamp: "+x.Message); }
                 var result=await web.ExecuteScriptAsync("window.frStudio?.mark("+when+",'"+image+"')");
                 if(active==surface)StudioStatus(result=="true"?"Saved to My Moments":"Select a Silo profile first",3);
             }catch(InvalidOperationException){}
@@ -92,7 +92,7 @@ namespace Furrow.SiloDev
                     if(a.ContainsKey("status"))StudioStatus(Convert.ToString(a["status"])+"     B  Save moment     F9  Credits",0);
                     else if(studioStatus!=null)studioStatus.Visible=false;
                 }
-            }catch(Exception){ /* Keep playback available during navigation. */ }
+            }catch(Exception x){ Log("Studio navigation step failed: "+x.Message); /* Keep playback available. */ }
             finally{studioBusy=false;}
             return false;
         }

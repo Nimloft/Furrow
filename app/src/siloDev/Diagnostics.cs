@@ -25,6 +25,14 @@ namespace Furrow.SiloDev
             return text;
         }
 
+        // WebView2 (Crashpad) writes minidumps under the browser profile.
+        internal static FileInfo[] CrashReports(string profile){
+            try{
+                var reports=new DirectoryInfo(Path.Combine(profile,"Browser","EBWebView","Crashpad","reports"));
+                return reports.Exists?reports.GetFiles("*.dmp").OrderByDescending(f=>f.LastWriteTimeUtc).ToArray():new FileInfo[0];
+            }catch(Exception){return new FileInfo[0];}
+        }
+
         internal static void Log(string message){
             try{
                 lock(logLock){
@@ -68,6 +76,21 @@ namespace Furrow.SiloDev
             var raw=await core.ExecuteScriptAsync("window.frHooks?JSON.stringify(window.frHooks.health()):null");
             var text=json.Deserialize<string>(raw);
             return text==null?null:json.Deserialize<List<HookState>>(text);
+        }
+
+        // Log each required hook the current page should provide but does not,
+        // once per run, so Copy diagnostics shows a Silo change without F2.
+        readonly HashSet<string> reportedHooks=new HashSet<string>();
+        async void LogMissingHooks(){
+            try{
+                await System.Threading.Tasks.Task.Delay(8000);
+                if(IsDisposed)return;
+                var states=await ReadHealth();
+                if(states==null)return;
+                foreach(var h in states)
+                    if(h.applies && h.found==false && !h.optional && reportedHooks.Add(h.name))
+                        Log("Silo hook missing on this page: "+h.name+" ("+h.feature+")");
+            }catch(Exception e){Log("Hook check failed: "+e.Message);}
         }
 
         static string Seen(double stamp){
@@ -127,6 +150,8 @@ namespace Furrow.SiloDev
             text.AppendLine("Theme: "+(themed?Palette.Name:"Silo")+" · zoom "+zoom+"% · player "+(preferMpv?"mpv":"web")+
                 (reduceMotion?" · reduce motion":"")+(customHome?"":" · stock home"));
             text.AppendLine("Playback: "+(mpv!=IntPtr.Zero?"mpv":watchPage!=null?"web":"idle")+" · downloads "+(working?"running":"idle"));
+            var crashes=CrashReports(home);
+            text.AppendLine("WebView2 crash reports: "+crashes.Length+(crashes.Length>0?" · latest "+crashes[0].LastWriteTime.ToString("yyyy-MM-dd HH:mm"):""));
             try{
                 var states=await ReadHealth();
                 if(states!=null){

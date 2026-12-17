@@ -12,8 +12,11 @@ reports any hook whose marker no longer appears.
 Exit code 0: every required marker found. 1: a required marker is missing.
 2: the bundle could not be read. The in-app view of the same list is
 F2 → Troubleshooting → Integration health.
+
+-UpdateLabels also rewrites app/src/siloDev/hookLabels.json with every
+language's text for the Silo labels that hooks.json names.
 #>
-param([Parameter(Mandatory)][string]$Server, [int]$MaxAssets = 1500)
+param([Parameter(Mandatory)][string]$Server, [int]$MaxAssets = 1500, [switch]$UpdateLabels)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]'Tls13'
@@ -58,6 +61,26 @@ while ($queue.Count -and $read -lt $MaxAssets) {
 if ($read -eq 0) { Write-Error 'The server returned no web client scripts. Is this a Silo web client address?'; exit 2 }
 
 $bundle = $corpus.ToString()
+
+if ($UpdateLabels) {
+    # Silo ships one compiled message file per language. Collect every literal
+    # leading text for the message keys the hooks name, for Hooks.js to match.
+    $labels = [ordered]@{}
+    foreach ($key in ($hooks | Where-Object labels | ForEach-Object labels | Sort-Object -Unique)) {
+        $texts = [Collections.Generic.List[string]]::new()
+        $pattern = '"' + [regex]::Escape($key) + '":\[\{"type":0,"value":"((?:[^"\\]|\\.)*)"'
+        foreach ($m in [regex]::Matches($bundle, $pattern)) {
+            $text = ('"' + $m.Groups[1].Value + '"' | ConvertFrom-Json).Trim()
+            if ($text -and -not $texts.Contains($text)) { $texts.Add($text) }
+        }
+        if (-not $texts.Count) { Write-Warning "No translations found for $key" }
+        $labels[$key] = @($texts | Sort-Object)
+    }
+    $file = Join-Path $root 'app/src/siloDev/hookLabels.json'
+    $json = "{`n" + (($labels.Keys | ForEach-Object { "  " + (ConvertTo-Json $_) + ": " + (ConvertTo-Json -Compress @($labels[$_])) }) -join ",`n") + "`n}"
+    [IO.File]::WriteAllText($file, $json.Replace("`r`n", "`n") + "`n", [Text.UTF8Encoding]::new($false))
+    Write-Output "Wrote $(($labels.Values | ForEach-Object Count | Measure-Object -Sum).Sum) labels for $($labels.Count) keys to app/src/siloDev/hookLabels.json."
+}
 $missing = @()
 $rows = foreach ($hook in $hooks) {
     $found = $bundle.IndexOf($hook.marker, [StringComparison]::OrdinalIgnoreCase) -ge 0

@@ -268,7 +268,7 @@ namespace Furrow.SiloDev
                                 var json=await reader.ReadToEndAsync();
                                 if(page==watchPage)ReadWatch(json);
                             }
-                        }catch(Exception){ /* Optional title metadata. */ }
+                        }catch(Exception x){ Log("Title metadata unavailable: "+x.Message); /* Optional title metadata. */ }
                         return;
                     }
                     var headers = e.Response.Headers;
@@ -292,7 +292,7 @@ namespace Furrow.SiloDev
                                 observedPlanKey != null ? "CDN plan received" : "unsupported delivery";
                         }
                     }
-                } catch (Exception) { /* The web player remains available. */ }
+                } catch (Exception x) { Log("mpv handoff failed, web player kept: "+x.Message); }
             };
             poll.Tick += async delegate {
                 if (mpv == IntPtr.Zero || finishing || closingPlayer) return;

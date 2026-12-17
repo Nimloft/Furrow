@@ -155,6 +155,7 @@ namespace Furrow.SiloDev
             using(var output=new FileStream(path+".part",start>0?FileMode.Append:FileMode.Create,FileAccess.Write,FileShare.None,65536,true)){
                 if(output.Length!=start)throw new Exception("Partial file changed.");
                 SaveRecord(d);
+                var clock=System.Diagnostics.Stopwatch.StartNew();
                 for(;;){
                     var raw=await Receive(ticket);
                     // Decode off the UI thread while the page reads the next block.
@@ -166,6 +167,11 @@ namespace Furrow.SiloDev
                     if(block.Item2)break;
                 }
                 if(output.Length==0 || d.size>0 && output.Length!=d.size)throw new Exception("Transfer incomplete. Choose Resume.");
+                // Throughput for this session of the transfer, so block size and
+                // polling changes can be judged on real files.
+                var moved=output.Length-start;
+                Log("Download finished: "+(moved/1048576)+" MB in "+clock.Elapsed.TotalSeconds.ToString("0.0")+" s ("+
+                    (clock.Elapsed.TotalSeconds>0?(moved/1048576.0/clock.Elapsed.TotalSeconds).ToString("0.0"):"-")+" MB/s)"+(start>0?", resumed":""));
             }
             d.size=new FileInfo(path+".part").Length;
             File.Move(path+".part",path);

@@ -1,9 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.9.2 — 2026-12-17
 
 - Spoiler Shield now covers the episode row on Silo title pages. It used to
   look for markup Silo never produces, so only Home cards were masked.
+- Turning on Spoiler Shield also turns on Silo's own "Blur unwatched episode
+  images" and "Hide unwatched episode descriptions" for your profile, so
+  Silo's other apps and pages Furrow does not reach are covered too. Turning
+  it off restores only the switches Furrow changed.
+- Next episode, Subtitles, Trailers and the Omega speed test are recognised in
+  every language Silo supports, not only English.
+- If a WebView2 page renderer crashes, Furrow reloads the page instead of
+  leaving a blank window. Browser failures, missing Silo hooks, download speed
+  and previously silent errors are written to the log, and Copy diagnostics
+  counts WebView2 crash reports.
 - Home's bar is down to Browse, Plan, Cinema, Downloads and Customise. Plan
   holds Tonight's pick, Finish by and Channels. Studio now opens full screen
   with larger text.
@@ -17,8 +27,10 @@
   unexpected errors instead of closing.
 - Furrow's scripts share one page observer, and the gamepad is polled slowly
   until a controller connects.
-- For contributors: `scripts/check-silo-hooks.ps1`, a weekly Silo hook check
-  workflow, `build-silo-dev.ps1 -Folder`, and docs/ARCHITECTURE.md.
+- For contributors: `scripts/check-silo-hooks.ps1` (with `-UpdateLabels`), a
+  weekly Silo hook check workflow, `build-silo-dev.ps1 -Folder` and
+  docs/ARCHITECTURE.md. The Kotlin client's tests run only when Kotlin or
+  Gradle files change.
 
 ## 0.9.1 — 2026-12-15
 

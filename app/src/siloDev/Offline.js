@@ -1,5 +1,5 @@
 // Keep the signed-in Silo request context inside the page. Only the fixed
-// same-origin catalogue, playback and download API is used. Do not hand session headers to the host.
+// same-origin catalogue, playback, download and spoiler-setting API is used. Do not hand session headers to the host.
 (()=>{
   if(window!==top)return;
   const request=window.fetch.bind(window);
@@ -26,6 +26,7 @@
     }
     return request(input,init);
   };
+  const SPOILER_KEYS=['catalog.hide_unwatched_episode_images','catalog.hide_unwatched_episode_overviews'];
   const safe=id=>typeof id==='string' && /^[A-Za-z0-9_:.-]{1,200}$/.test(id) && id!=='.' && id!=='..';
   function check(ok,reason){if(!ok)throw Error(reason)}
   async function run(op,args,signal){
@@ -62,6 +63,21 @@
         title:x.media_title,series:x.series_title,season:x.season_number,episode:x.episode_number,
         paused:x.is_paused,quality:x.source_video_resolution,position:x.position_seconds,duration:x.file_duration
       }))};
+    }
+    if(op==='spoilers'){
+      // Silo's own per-profile switches blur stills and hide descriptions in every
+      // Silo app. Turn on only what is off, and later turn off only what Furrow turned on.
+      const profile=session.get('X-Profile-Id'),keys=SPOILER_KEYS.filter(k=>args.keys.includes(k));
+      const query=k=>'settings/values/'+encodeURIComponent(k)+'?scope=profile&profile_id='+encodeURIComponent(profile);
+      let current;
+      try{
+        const list=await data('settings/values/effective?'+SPOILER_KEYS.map(k=>'keys='+encodeURIComponent(k)).join('&')+'&profile_id='+encodeURIComponent(profile));
+        current=Object.fromEntries((list.items||[]).filter(x=>SPOILER_KEYS.includes(x.key)).map(x=>[x.key,x.value===true]));
+      }catch{return {supported:false,changed:[]}}
+      if(!SPOILER_KEYS.every(k=>k in current))return {supported:false,changed:[]};
+      const changed=[];
+      for(const k of keys)if(current[k]!==args.on){await api(query(k),{value:args.on},'PUT');changed.push(k)}
+      return {supported:true,changed};
     }
     if(op==='studio'){
       check(safe(args.item),'Invalid title.');
@@ -235,6 +251,8 @@
     streams:signal=>run('streams',{scope},signal),
     studio:(item,series=false)=>run('studio',{item,series,scope},AbortSignal.timeout(30000)),
     following:(series,season)=>run('following',{series,season,scope},AbortSignal.timeout(8000)),
+    spoilers:(on,keys=SPOILER_KEYS)=>run('spoilers',{on,keys,scope},AbortSignal.timeout(8000)),
+    spoilerKeys:SPOILER_KEYS,
     cancel(){controller?.abort();tail=null;reader=null;job++;busy=false;reply=null},
     start(op,args){
       this.cancel();controller=new AbortController();
