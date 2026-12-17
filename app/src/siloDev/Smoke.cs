@@ -54,6 +54,16 @@ namespace Furrow.SiloDev
                         var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"on\":true,\"bri\":"+brightness+"}");
                         await stream.WriteAsync(response,0,response.Length);continue;
                     }
+                    if(request.StartsWith("GET /api/v2/catalog/items/series:shield/episodes ")){
+                        // Silo's title-page episode row: two seasons, IDs without an "episode:" prefix.
+                        var episodes=new[]{Tuple.Create(1,3,true),Tuple.Create(2,1,true),Tuple.Create(2,2,false),Tuple.Create(2,3,false),Tuple.Create(2,4,false)}
+                            .Select(x=>new {content_id="show-s"+x.Item1+"e"+x.Item2,type="episode",title="Secret",series_title="Shield show",series_id="series:shield",
+                                season_number=x.Item1,episode_number=x.Item2,user_data=new {played=x.Item3}}).ToArray();
+                        var body=Encoding.UTF8.GetBytes(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {items=episodes}));
+                        var header=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+body.Length+"\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(header,0,header.Length);await stream.WriteAsync(body,0,body.Length);
+                        continue;
+                    }
                     if(request.Contains("/api/v2/downloads") || request.Contains("/api/v2/capabilities/downloads") || request.Contains("/api/v2/watch/") || request.Contains("/api/v2/catalog/series/") || request.Contains("/api/v2/sync/progress")){
                         var id=new {id="receipt",content_id="movie:sample",media_file_id="42",file_size=2184949198L,device_id="fixture",status=completed?"completed":"ready",revision=1,quality="original"};
                         object dataBody=new {};
@@ -462,6 +472,37 @@ namespace Furrow.SiloDev
                           }catch(e){const n=document.querySelector('.fr-nav');return e.message+' nav='+[...n.querySelectorAll('button')].map(b=>b.className+':'+b.textContent.trim()).join('|')+' editor='+document.querySelector('.fr-editor').innerText.slice(0,200)}
                         })()");
                         if(planner!="true")throw new Exception("planner, guide and shield "+planner);
+                        Check(CatalogResponse("/api/v2/catalog/items/series:x/episodes")=="list" && CatalogResponse("/api/v2/catalog/series/x/seasons/1/episodes")=="list" &&
+                            CatalogResponse("/api/v2/catalog/items/ep1")=="item" && CatalogResponse("/api/v2/home/sections/a/items")=="home" &&
+                            CatalogResponse("/api/v2/catalog/items/x/versions")==null,"catalogue responses Spoiler Shield reads");
+                        await core.ExecuteScriptAsync(@"(()=>{
+                          const nav=document.querySelector('.fr-nav'),dialog=document.querySelector('.fr-editor');
+                          nav.lastChild.click();dialog.querySelector('label input').click();dialog.close();
+                          history.pushState({},null,'/item/series:shield');
+                          const list=document.createElement('ul');list.id='shield-row';
+                          for(const id of ['s1e3','s2e1','s2e2','s2e3','s2e4']){
+                            const li=document.createElement('li');li.dataset.episode=id.slice(-1);li.className='embla__slide';
+                            li.innerHTML='<div class=media-card-longpress><a href=""/item/show-'+id+'?library=1""><img src=/poster></a><a href=/item/show-'+id+'>Secret</a></div>';
+                            list.append(li);
+                          }
+                          document.querySelector('main').append(list);
+                          fetch('/api/v2/catalog/items/series:shield/episodes');
+                        })()");
+                        for(int i=0;i<80&&await core.ExecuteScriptAsync("furrowCatalogue.has('show-s2e4')&&!!document.querySelector('#shield-row [data-fr-masked]')")!="true";i++)await Task.Delay(50);
+                        var shielded=await core.ExecuteScriptAsync("[...document.querySelectorAll('#shield-row li')].map(li=>li.querySelector('[data-fr-masked]')?1:0).join('')");
+                        Check(shielded=="\"00011\"","Spoiler Shield on Silo title-page episodes, season aware: "+shielded);
+                        Check(await core.ExecuteScriptAsync(@"(()=>{
+                          document.getElementById('shield-row').remove();
+                          history.pushState({},null,'/');window.dispatchEvent(new Event('popstate'));
+                          return true;
+                        })()")=="true","leave shield title page");
+                        await Task.Delay(300);
+                        Check(await core.ExecuteScriptAsync(@"(()=>{
+                          const nav=document.querySelector('.fr-nav'),dialog=document.querySelector('.fr-editor');
+                          if(!nav)return false;
+                          nav.lastChild.click();dialog.querySelector('label input').click();dialog.close();
+                          return !document.querySelector('[data-fr-masked]');
+                        })()")=="true","Spoiler Shield off again");
                         if(await core.ExecuteScriptAsync(@"(()=>{
                           const v=document.createElement('video');
                           Object.defineProperty(v,'currentTime',{value:22,writable:true});

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Spoiler Shield now covers the episode row on Silo title pages. It used to
+  look for markup Silo never produces, so only Home cards were masked.
 - Home's bar is down to Browse, Plan, Cinema, Downloads and Customise. Plan
   holds Tonight's pick, Finish by and Channels. Studio now opens full screen
   with larger text.

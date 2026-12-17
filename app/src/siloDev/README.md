@@ -85,7 +85,9 @@ catalogue runtimes. Silo can record channel viewing in watch history.
 
 Customise → Spoiler Shield masks recognised episode cards and detail
 artwork until Silo reports the episode or its predecessor as watched.
-Unknown progress is treated conservatively. The shield depends on Silo
+Unknown progress is treated conservatively. On a title page, Furrow reads
+watch state from the episode list Silo loads for it, and matches the
+previous episode within the same season. The shield depends on Silo
 markup and metadata. It does not cover every server page or player overlay.
 
 ## Playback

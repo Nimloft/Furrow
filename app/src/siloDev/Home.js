@@ -579,7 +579,7 @@
         const id=link.dataset.episodeId||decodeURIComponent(link.pathname?.split('/').pop()||'');
         const m=metadata.get(id);
         if(!(m&&episode(m)?protectedEpisode(m):/^episode[:-]/.test(id)))continue;
-        const card=link.closest('.media-card-longpress,.media-card,[data-episode-id],.episode-card,article,li')||link;
+        const card=link.closest('.media-card-longpress,.media-card,li[data-episode],[data-episode-id],.episode-card,article,li')||link;
         if(!card.querySelector('img')&&!card.textContent.trim())continue;
         card.dataset.frMasked=m?.episode_number!=null?'S'+m.season_number+' · E'+m.episode_number:'Episode';
         marked.delete(card);
@@ -807,11 +807,11 @@
       timer=0;route=location.pathname;mount();
     });
   }
-  const relevant='main,aside,.sidebar-inner,.section-row,.media-card-longpress,.media-card,[data-episode-id],a[href^="/item/"],a[href^="/watch/"],.fr-dash,.fr-pagebar';
+  const relevant='main,aside,.sidebar-inner,.section-row,.media-card-longpress,.media-card,[data-episode],[data-episode-id],a[href^="/item/"],a[href^="/watch/"],.fr-dash,.fr-pagebar';
   function affectsLayout(change){
     if(!document.body || change.target.closest?.('.fr-dash,.fr-pagebar,.fr-lab,[role=menu],[role=tooltip]'))return false;
     if(change.target===document.body || !drawer?.isConnected && shell)return true;
-    if(change.target.closest?.('h2,.media-card,.media-card-longpress,[data-episode-id]'))return true;
+    if(change.target.closest?.('h2,.media-card,.media-card-longpress,[data-episode],[data-episode-id]'))return true;
     for(const nodes of [change.addedNodes,change.removedNodes]){
       for(const n of nodes){
         if(n.nodeType===1 && (n.matches(relevant)||n.querySelector(relevant)))return true;

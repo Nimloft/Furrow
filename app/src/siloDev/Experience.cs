@@ -82,21 +82,48 @@ namespace Furrow.SiloDev
                 if(item.ContainsKey(k))clean[k]=item[k];
         }
 
+        // Which Silo catalogue responses feed window.furrowCatalogue:
+        // "home" for Home rows, "list" for episode lists (a series' season, or
+        // the episode row on a title page), "item" for a single title page.
+        internal static string CatalogResponse(string path)
+        {
+            if(path.Contains("/api/v2/home/sections/") && path.EndsWith("/items"))return "home";
+            if((path.Contains("/api/v2/catalog/series/") || path.Contains("/api/v2/catalog/items/")) && path.EndsWith("/episodes"))return "list";
+            if(System.Text.RegularExpressions.Regex.IsMatch(path,@"/api/v2/catalog/items/[^/]+/?\z"))return "item";
+            return null;
+        }
+
+        static string EpisodeKey(Dictionary<string,object> item,int offset)
+        {
+            object season;
+            item.TryGetValue("season_number",out season);
+            return (season==null?"":Convert.ToString(season))+"/"+(Convert.ToInt32(item["episode_number"])+offset);
+        }
+
         void InstallHome(CoreWebView2 core)
         {
             core.WebResourceResponseReceived += async (s,e)=>{
                 var u=new Uri(e.Request.Uri);
                 if(!SameOrigin(server,u) || e.Response.StatusCode!=200)return;
-                bool episodes=u.AbsolutePath.Contains("/api/v2/catalog/series/") && u.AbsolutePath.EndsWith("/episodes");
-                if(!episodes && !(u.AbsolutePath.Contains("/api/v2/home/sections/") && u.AbsolutePath.EndsWith("/items")))return;
+                var kind=CatalogResponse(u.AbsolutePath);
+                if(kind==null)return;
+                // Episode lists and single titles carry user_data. Home rows carry user_state.
+                bool episodes=kind!="home";
                 try {
-                    var serializer=new JavaScriptSerializer();
+                    var serializer=new JavaScriptSerializer{MaxJsonLength=int.MaxValue};
                     using(var reader=new StreamReader(await e.Response.GetContentAsync())){
                         var data=serializer.Deserialize<Dictionary<string,object>>(await reader.ReadToEndAsync());
-                        if(!data.ContainsKey("items") || !SameOrigin(server,u) || !SameOrigin(server,new Uri(core.Source)))return;
+                        if(data==null || !SameOrigin(server,u) || !SameOrigin(server,new Uri(core.Source)))return;
+                        IList rows;
+                        if(kind=="item"){
+                            // A title page. Only episodes matter here: Spoiler Shield needs their watch state.
+                            if(!data.ContainsKey("content_id") || !data.ContainsKey("episode_number"))return;
+                            rows=new object[]{data};
+                        }else if(data.ContainsKey("items"))rows=(IList)data["items"];
+                        else return;
                         var items=new List<Dictionary<string,object>>();
-                        var playedNumbers=new HashSet<int>();
-                        foreach(Dictionary<string,object> item in (IList)data["items"]){
+                        var playedNumbers=new HashSet<string>();
+                        foreach(Dictionary<string,object> item in rows){
                             var clean=new Dictionary<string,object>();
                             foreach(var k in new[]{"content_id","play_content_id","title","series_title","series_id","year","episode_number","season_number","genres","duration_seconds","position_seconds","backdrop_url","series_backdrop_url","overview","runtime","type","collection_name","release_date","directors","rating","added_at","season_count","episode_count","popularity","chronological_order","recommended_order"})
                                 if(item.ContainsKey(k))clean[k]=item[k];
@@ -113,15 +140,16 @@ namespace Furrow.SiloDev
                                     if(status.ContainsKey(field)&&status[field]!=null)clean[field]=status[field];
                             }
                             if(episodes && item.ContainsKey("episode_number")){
-                                int number=Convert.ToInt32(item["episode_number"]);
                                 object status,played;
                                 if(clean.TryGetValue("user_state",out status) && ((Dictionary<string,object>)status).TryGetValue("played",out played) && true.Equals(played))
-                                    playedNumbers.Add(number);
+                                    playedNumbers.Add(EpisodeKey(clean,0));
                             }
                             items.Add(clean);
                         }
-                        if(episodes)foreach(var entry in items)
-                            if(entry.ContainsKey("episode_number"))entry["previous_played"]=playedNumbers.Contains(Convert.ToInt32(entry["episode_number"])-1);
+                        // A list can span seasons, so match the previous episode within the same season.
+                        // A single title page cannot tell, and leaves any earlier answer in place.
+                        if(kind=="list")foreach(var entry in items)
+                            if(entry.ContainsKey("episode_number") && entry["episode_number"]!=null)entry["previous_played"]=playedNumbers.Contains(EpisodeKey(entry,-1));
                         await core.ExecuteScriptAsync("(()=>{const m=window.furrowCatalogue ||= new Map(),rows="+serializer.Serialize(items)+
                             ";for(const x of rows){for(const id of [x.content_id,x.play_content_id])if(id)m.set(id,{...m.get(id),...x})}window.dispatchEvent(new CustomEvent('furrow-items',{detail:rows}))})()");
                     }
