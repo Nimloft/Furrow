@@ -30,7 +30,7 @@ log and fix the problem before tagging a new candidate.
 ### After promote: smoke check
 
 ```sh
-base=https://github.com/minimalhandle/Furrow/releases/latest/download
+base=https://github.com/Nimloft/Furrow/releases/latest/download
 for f in Furrow-Setup.exe SHA256SUMS SHA256SUMS.sig; do
   curl -fsIL -o /dev/null -w "%{http_code} $f\n" "$base/$f"
 done

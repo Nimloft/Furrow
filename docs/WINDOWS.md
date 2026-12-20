@@ -1,6 +1,6 @@
 # Furrow for Windows x64
 
-[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) for Windows 10 or 11 x64. Furrow installs for your Windows account. Windows may display a SmartScreen warning because the EXE has no Authenticode signature.
+[Download Furrow-Setup.exe](https://github.com/Nimloft/Furrow/releases/latest/download/Furrow-Setup.exe) for Windows 10 or 11 x64. Furrow installs for your Windows account. Windows may display a SmartScreen warning because the EXE has no Authenticode signature.
 
 ### Upgrading from 0.9.0
 
@@ -42,7 +42,7 @@ On detected Omega servers choose **Menu → Compare speeds** or **Settings → P
 - Use a gamepad, the F4 on-screen keyboard and Windows taskbar controls in the main window. Omega users can compare routes in Playback settings.
 - Furrow checks for updates at launch, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → Check for updates**.
 
-[Full changelog](https://github.com/minimalhandle/Furrow/blob/v1.0.0/CHANGELOG.md)
+[Full changelog](https://github.com/Nimloft/Furrow/blob/v1.0.0/CHANGELOG.md)
 
 ## Local data
 
@@ -55,4 +55,4 @@ uninstall also removes older Furrow profiles and their downloads.
 
 ## Previous versions
 
-[Windows guide for 0.9.0](https://github.com/minimalhandle/Furrow/blob/v0.9.0/docs/WINDOWS.md)
+[Windows guide for 0.9.0](https://github.com/Nimloft/Furrow/blob/v0.9.0/docs/WINDOWS.md)

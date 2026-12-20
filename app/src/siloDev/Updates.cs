@@ -25,8 +25,8 @@ namespace Furrow.SiloDev
         const string ProfileName="Furrow-Silo-Dev";
 #endif
         static readonly Version BuildVersion=typeof(Furrow).Assembly.GetName().Version;
-        const string LatestUrl="https://api.github.com/repos/minimalhandle/Furrow/releases/latest";
-        const string AssetRoot="https://github.com/minimalhandle/Furrow/releases/download/v";
+        const string LatestUrl="https://api.github.com/repos/Nimloft/Furrow/releases/latest";
+        const string AssetRoot="https://github.com/Nimloft/Furrow/releases/download/v";
         const string VersionPattern=@"\A(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\z";
         sealed class ReleaseInfo {
             public string tag_name {get;set;}

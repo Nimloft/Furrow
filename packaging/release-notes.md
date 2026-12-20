@@ -2,7 +2,7 @@
 
 Furrow’s first stable release brings your Silo library to Windows. Browse with a keyboard or gamepad, plan an evening around the time you have and take episodes offline.
 
-[Download Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/download/v@VERSION@/Furrow-Setup.exe) for Windows 10 or 11 x64 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Run the installer for your Windows account. SmartScreen may warn because the installer has no Authenticode signature.
+[Download Furrow-Setup.exe](https://github.com/Nimloft/Furrow/releases/download/v@VERSION@/Furrow-Setup.exe) for Windows 10 or 11 x64 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Run the installer for your Windows account. SmartScreen may warn because the installer has no Authenticode signature.
 
 ### What's new
 
@@ -22,4 +22,4 @@ If you used 0.9.0, enter your server address and sign in again. The standalone p
 
 Streaming now uses Silo Web throughout. The mpv option and Vulkan components have been removed. Offline playback requires WebView2 support for the file’s container and codecs.
 
-[Full changelog](https://github.com/minimalhandle/Furrow/blob/v@VERSION@/CHANGELOG.md) · [Windows guide](https://github.com/minimalhandle/Furrow/blob/v@VERSION@/docs/WINDOWS.md)
+[Full changelog](https://github.com/Nimloft/Furrow/blob/v@VERSION@/CHANGELOG.md) · [Windows guide](https://github.com/Nimloft/Furrow/blob/v@VERSION@/docs/WINDOWS.md)

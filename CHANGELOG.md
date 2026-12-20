@@ -164,4 +164,4 @@ Furrow’s first stable Windows release brings together the 0.9.0 and 0.9.1 prev
 - The standalone preview tried an unwatched spotlight, fullscreen Cinema Mode, trailers, a row editor, poster sizing and several colour palettes. The final layout uses Silo’s Home settings and a single optional desktop theme.
 - The optional mpv player in 0.9.1 handled native progress, seeking, audio, subtitles, markers, HDR, hardware decoding, refresh matching and receiver output. The switch to Silo Web retired those native controls and their display and audio profiles. See [the Windows guide](docs/WINDOWS.md) for playback requirements.
 
-[Earlier Silage history](https://github.com/evman/silage/blob/main/CHANGELOG.md) · [0.9.0 and 0.9.1 preview notes](https://github.com/minimalhandle/Furrow/blob/v0.9.1/CHANGELOG.md)
+[Earlier Silage history](https://github.com/evman/silage/blob/main/CHANGELOG.md) · [0.9.0 and 0.9.1 preview notes](https://github.com/Nimloft/Furrow/blob/v0.9.1/CHANGELOG.md)

@@ -4,7 +4,7 @@
 <h1 align="center">Furrow</h1>
 <p align="center">A Windows desktop client for your <a href="https://siloserver.org">Silo</a> media server.</p>
 <p align="center">
-  <strong><a href="https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe">Download for Windows x64</a></strong>
+  <strong><a href="https://github.com/Nimloft/Furrow/releases/latest/download/Furrow-Setup.exe">Download for Windows x64</a></strong>
   &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new in 1.0.0</a>
   &nbsp; · &nbsp; <a href="docs/WINDOWS.md">Windows guide</a>
 </p>
@@ -17,7 +17,7 @@ Furrow is free and open source. You’ll need access to a Silo server.
 
 ## Get started
 
-1. Install [Furrow-Setup.exe](https://github.com/minimalhandle/Furrow/releases/latest/download/Furrow-Setup.exe) on Windows 10 or 11 x64. Furrow uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+1. Install [Furrow-Setup.exe](https://github.com/Nimloft/Furrow/releases/latest/download/Furrow-Setup.exe) on Windows 10 or 11 x64. Furrow uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 2. Enter your server address, including `https://` or `http://` and any base path. Sign in and choose your profile.
 3. Select a title to start watching. Press **F11** for fullscreen or **F2** for desktop tools.
 
@@ -63,7 +63,7 @@ Open **Settings → Furrow** for the installed version, update status and releas
 
 **Coming from 0.9.0?** Sign in again and download any titles you want offline. The new profile leaves your old settings and media on disk. The standalone profile from 0.9.1 carries over.
 
-[Build and test](app/src/siloDev/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Report an issue](https://github.com/minimalhandle/Furrow/issues)
+[Build and test](app/src/siloDev/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Report an issue](https://github.com/Nimloft/Furrow/issues)
 
 ## Credits
 

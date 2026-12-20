@@ -47,7 +47,7 @@ class AboutUpdatesTest {
 
     @Test fun checkNowCallsTheUpdater() = runComposeUiTest {
         val opened = mutableListOf<String>()
-        release = Release("v0.5.1", Version(0, 5, 1), "https://github.com/minimalhandle/Furrow/releases/tag/v0.5.1", emptyMap())
+        release = Release("v0.5.1", Version(0, 5, 1), "https://github.com/Nimloft/Furrow/releases/tag/v0.5.1", emptyMap())
         setContent { MaterialTheme { AboutUpdates(prefs, updater(), openUrl = { opened += it }) } }
         onNodeWithText("Up to date").assertIsDisplayed()
         onAllNodesWithText("What's new").assertCountEquals(0)
@@ -56,7 +56,7 @@ class AboutUpdatesTest {
         assertEquals(1, checks)
         onNodeWithText("Furrow 0.5.1 is ready").assertIsDisplayed()
         onNodeWithText("What's new").performClick()
-        assertEquals(listOf("https://github.com/minimalhandle/Furrow/releases/tag/v0.5.1"), opened)
+        assertEquals(listOf("https://github.com/Nimloft/Furrow/releases/tag/v0.5.1"), opened)
     }
 
     @Test fun statusTextFollowsState() {

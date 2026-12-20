@@ -34,7 +34,7 @@ chmod 600 "$out"/*
 echo "Keys written to $out."
 cat <<NEXT
 Next steps:
-  gh secret set UPDATE_SIGNING_KEY --repo minimalhandle/Furrow < "$out/update.key"
+  gh secret set UPDATE_SIGNING_KEY --repo Nimloft/Furrow < "$out/update.key"
   cp "$out/update-key.pub" app/src/main/resources/update-key.pub
 Then back up $out offline.
 NEXT
