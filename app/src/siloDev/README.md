@@ -96,7 +96,7 @@ Windows SDK, WebView2 runtime and .NET Framework compiler available.
 Each successful default build replaces the previous dev image. Use -Preview
 for a separate build in dist/Furrow-preview while the original executable is
 in use, or -Folder name for dist/Furrow-name. All dev builds use the same local dev profile. Close the old window
-before launching the new executable. Use -Release -Version 1.0.0 with Inno Setup 6 to build an installer.
+before launching the new executable. Use -Release -Version 1.1.0 with Inno Setup 6 to build an installer.
 
 ## Troubleshooting
 

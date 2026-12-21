@@ -1,4 +1,4 @@
-param([switch]$Test,[switch]$Release,[switch]$Preview,[string]$Version='1.0.0',[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,40}$')][string]$Folder)
+param([switch]$Test,[switch]$Release,[switch]$Preview,[string]$Version='1.1.0',[ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,40}$')][string]$Folder)
 if ($Version -notmatch '^\d+\.\d+\.\d+$' -or ($Test -and $Release) -or (($Preview -or $Folder) -and ($Test -or $Release)) -or ($Preview -and $Folder)) { throw 'Invalid build mode or version' }
 $ErrorActionPreference = 'Stop'
 # Both GitHub workflows run this as a separate required step before packaging.

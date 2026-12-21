@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 21 December 2026
 
 ### Windows and settings
 

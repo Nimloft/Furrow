@@ -73,7 +73,7 @@ Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file 
 
 **Ctrl+D → Smart Downloads → Metered networks** controls automatic transfers for the current profile. Furrow pauses by default if Windows reports a metered connection, roaming, a data limit or unknown cost. Smart Downloads retries on its next refresh. Manual downloads, streaming and progress sync can still use data.
 
-### Desktop controls in 1.0.0
+### Desktop controls in 1.1.0
 
 - Use Silo’s sidebar, search, Home rows and profile settings. The Noir toolbar adds Moments, Plan and Downloads.
 - Press **Ctrl+Shift+S** or use **F2 → Playback → Sleep timer**. Choose a duration and whether to close Furrow after playback stops.
@@ -90,7 +90,7 @@ Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file 
 - Use a gamepad, the F4 on-screen keyboard and Windows taskbar controls in the main window. Omega users can compare routes in Playback settings.
 - Furrow checks for updates at launch, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → About → Check for updates**.
 
-[Full changelog](https://github.com/Nimloft/Furrow/blob/v1.0.0/CHANGELOG.md)
+[Full changelog](https://github.com/Nimloft/Furrow/blob/v1.1.0/CHANGELOG.md)
 
 ## Local data
 

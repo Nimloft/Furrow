@@ -5,7 +5,7 @@
 <p align="center">A Windows desktop client for your <a href="https://siloserver.org">Silo</a> media server.</p>
 <p align="center">
   <strong><a href="https://github.com/Nimloft/Furrow/releases/latest/download/Furrow-Setup.exe">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new in 1.0.0</a>
+  &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new in 1.1.0</a>
   &nbsp; · &nbsp; <a href="docs/WINDOWS.md">Windows guide</a>
 </p>
 
