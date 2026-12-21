@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+### Windows and settings
+
+- Press **F2** for Playback, Desktop, Appearance, Downloads, Shortcuts, Servers and About. **Ctrl+F** searches across sections and lets you change settings in the results. **Shift+F2** opens quick tools, including troubleshooting.
+- Choose Noir, Slate, Light or Follow Windows. Pick a preset accent or preview a custom colour with RGB sliders or a hex code. Compact and Comfortable spacing are independent of Silo zoom. Settings use toggle switches and panel transitions respect Reduce motion.
+- Furrow remembers window placement and up to 20 recent servers. Choose whether to reopen a library page or resume a title on startup. Saved routes exclude query strings and Watch Party links. Forgetting a server leaves its sign-in data intact.
+- Optionally minimise to the Windows notification area, control playback from the tray and receive download, update and sleep timer alerts.
+- Remap six shortcuts with conflict checks and a Restore defaults option. Optional global shortcuts let you rewind, play or pause and skip forward while another app has focus.
+
+### Playback
+
+- Compatible 4K HEVC HDR titles now prefer segmented HLS delivery to avoid repeated WebView2 byte-range failures. Furrow checks HDR10 and AAC support before requesting this route. Silo can copy the 4K video while converting audio. Server policies, bitrate limits and Watch Party behaviour still apply. Turn the preference off under **F2 → Playback**.
+- Press **Ctrl+M** during streaming or offline playback for a frameless, resizable, always-on-top mini player. Press it again or use **Esc** to restore the window. Furrow remembers the mini player’s size and position. Optional settings include automatic mini mode when switching apps, edge snapping, a 16:9 aspect lock and adjustable opacity.
+- Mini player and fullscreen controls hide when idle. Move the pointer to reveal playback controls. The return button for offline playback also hides automatically.
+- Press **Ctrl+Shift+I** for live resolution, estimated bitrate, dropped frames, buffer duration and available codec and connection details.
+- **Ctrl+Shift+S** can stop playback or close Furrow after one to five episodes, including the current episode. The final 30 seconds offer a Keep watching button. Episode counting handles Next Up transitions and offline playback.
+- Optional offline autoplay continues to the next saved episode and stops at a gap or the end of the season.
+
+### Downloads
+
+- Queue titles and seasons per server and profile. Pause, reorder or remove waiting items, schedule daily or overnight start windows and retry failed transfers. The queue retries failures twice automatically while Furrow is open with the matching profile.
+- Set a speed limit for manual, queued and Smart Downloads. Queued and Smart Downloads pause on metered networks by default, with a per-profile opt-in.
+- Downloads show cached poster artwork when available, transfer speed, estimated time remaining, disk usage and free space. Partial files show download progress and saved videos show viewing progress.
+- **Ctrl+D → Travel mode** checks file sizes and tests the first frame of saved videos without changing watch progress.
+
+### Artwork and interface fixes
+
+- Library cards use Silo’s image sizes, quality, responsive sources and filtering. This avoids grain from shrinking oversized originals and preserves spoiler masking. Furrow’s large Home preview still requests high-resolution artwork.
+- Fixed overlapping text on switches, stale settings search layouts, low-contrast custom accents, dark scrollbars in Light mode and mini-player colours after theme changes.
+- Kept the server address and connection controls visible above the on-screen keyboard in small windows. Improved narrow layouts for Downloads, speed tests, Plan and Moments.
+- Suppressed the zero-time pause overlay when playback fails or reaches the end.
+
+### Publisher, updates and verification
+
+- Windows and the installer identify **Nimloft** as the publisher. About places the [Nimloft](https://nimloft.com/) and [Donate](https://ko-fi.com/nimloft) links on one line alongside the version and platform.
+- Verified signed updates from [Nimloft/Furrow](https://github.com/Nimloft/Furrow/releases). The release workflow checks the installed executable’s company, Windows publisher and website.
+- Updated the Windows guide, build documentation, release notes and build inputs. Expanded automated checks for settings across themes and densities, playback negotiation, desktop controls, download recovery, artwork and layout regressions.
+
 ## 1.0.0 — 17 December 2026
 
 Furrow’s first stable Windows release brings together the 0.9.0 and 0.9.1 previews and the 0.9.2 development work. These notes describe what ships in 1.0.0 and explain what changed during the previews.

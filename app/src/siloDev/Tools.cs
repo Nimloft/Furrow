@@ -36,13 +36,14 @@ namespace Furrow.SiloDev
             var core=web.CoreWebView2;
             if(core==null)return;
             if(Math.Abs(web.ZoomFactor-zoom/100.0)>.001)web.ZoomFactor=zoom/100.0;
-            string key=Palette.Name+"|"+themed+"|"+reduceMotion+"|"+highlight;
+            string key=Palette.Name+"|"+Palette.Primary+"|"+themed+"|"+reduceMotion+"|"+highlight+"|"+desktopPrefs.compact+"|"+desktopPrefs.standardStreaming;
             if(key==styleKey)return;
             styleKey=key;
             int revision=++styleRevision;
             string css="";
             if(themed){
                 string skin=skinSource.Value;
+                if(Palette.Name=="Light")skin+=":root,body,.fr-surface{color-scheme:light!important}";
                 css=":root{"+Palette.Variables+"--fr-turn:url("+Resource("CompactLogo",true)+");}"+skin;
             }
             if(reduceMotion)css+="*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}";
@@ -52,10 +53,13 @@ namespace Furrow.SiloDev
                 const revision="+revision+@";
                 if((window.frRevision||0)>=revision)return;
                 window.frRevision=revision;
+                window.frPreferHdrHls="+(desktopPrefs.standardStreaming?"false":"true")+@";
                 function apply(){
                     if(window.frRevision!==revision)return;
                     const root=document.documentElement;
                     const theme="+json.Serialize(themed?Palette.Name:"")+@";
+                    root.dataset.frDensity='"+(desktopPrefs.compact?"compact":"comfortable")+@"';
+                    root.dataset.frMotion='"+(reduceMotion?"off":"on")+@"';
                     if(theme)root.dataset.frTheme=theme;else delete root.dataset.frTheme;
                     const sheet=document.querySelector('style#furrow-local')||document.createElement('style');
                     sheet.id='furrow-local';
@@ -126,36 +130,117 @@ namespace Furrow.SiloDev
         readonly Timer sleepTimer=new Timer { Interval=1000 };
         DateTime sleepUntil;
         bool closeAfterSleep;
+        int episodesLeft;
+        string countedEpisode,localItem;
+        bool offlineSleep;
+        Button keepWatching;
+        void BuildCountdown(){
+            keepWatching=ShelfButton("",CancelEpisodeSleep,true);
+            keepWatching.Visible=false;
+            keepWatching.AutoSize=false;
+            keepWatching.Size=new System.Drawing.Size(278,40);
+            Controls.Add(keepWatching);
+            Resize+=delegate{keepWatching.Left=(ClientSize.Width-keepWatching.Width)/2;};
+        }
+        void Countdown(double remaining){
+            if(episodesLeft!=1 || !(remaining>0 && remaining<=30)){
+                keepWatching.Hide();return;
+            }
+            SleepAlert();
+            keepWatching.Text=(closeAfterSleep?"Closing":"Stopping")+" in "+Math.Ceiling(remaining)+"s   ·   Keep watching";
+            keepWatching.Left=(ClientSize.Width-keepWatching.Width)/2;
+            keepWatching.Top=(caption.Visible?caption.Bottom:0)+(mini && localView!=null?64:14);
+            keepWatching.Show();keepWatching.BringToFront();
+        }
+        static bool Episode(string id){
+            return id!=null && (id.StartsWith("episode:") || id.StartsWith("episode-"));
+        }
         string SleepLabel {
-            get { return !sleepTimer.Enabled ? "Sleep timer" :
-                "Sleep timer   ·   "+Math.Max(1,Math.Ceiling((sleepUntil-DateTime.UtcNow).TotalMinutes))+
-                " min   ·   "+(closeAfterSleep?"Close":"Stop"); }
+            get {
+                if(!sleepTimer.Enabled)return "Sleep timer";
+                var remaining=episodesLeft>0?episodesLeft+(episodesLeft==1?" episode":" episodes"):
+                    Math.Max(1,Math.Ceiling((sleepUntil-DateTime.UtcNow).TotalMinutes))+" min";
+                return "Sleep timer   ·   "+remaining+"   ·   "+(closeAfterSleep?"Close":"Stop");
+            }
+        }
+        void CancelEpisodeSleep(){
+            keepWatching.Hide();
+            if(episodesLeft==0)return;
+            episodesLeft=0;
+            sleepTimer.Stop();
+        }
+        void StartEpisodes(int count,bool close){
+            sleepAlerted=false;
+            keepWatching.Hide();
+            episodesLeft=count;
+            countedEpisode=null;
+            offlineSleep=localView!=null;
+            closeAfterSleep=close;
+            sleepTimer.Start();
+        }
+        void EpisodeFinished(string id,bool offline){
+            if(episodesLeft==0 || offline!=offlineSleep || !Episode(id) || id==countedEpisode)return;
+            countedEpisode=id;
+            keepWatching.Hide();
+            if(--episodesLeft==0)FinishSleep();
         }
 
         void StartSleep(TimeSpan delay,bool close)
         {
+            sleepAlerted=false;
+            CancelEpisodeSleep();
             sleepUntil=DateTime.UtcNow.Add(delay);
             closeAfterSleep=close;
             sleepTimer.Start();
         }
 
-        void SleepTick(object sender,EventArgs args)
+        async void SleepTick(object sender,EventArgs args)
         {
-            if(!sleepTimer.Enabled || DateTime.UtcNow<sleepUntil)return;
+            if(!sleepTimer.Enabled)return;
+            if(episodesLeft>0){
+                if(offlineSleep || watchPage==null || localView!=null || downloadPanel!=null)return;
+                var id=CurrentItem();
+                if(id==countedEpisode)return;
+                try{
+                    var raw=await web.ExecuteScriptAsync("(()=>{const v=document.querySelector('video');return v?.ended?-1:Number.isFinite(v?.duration)?Math.max(0,v.duration-v.currentTime):0})()");
+                    if(IsDisposed || watchPage==null || CurrentItem()!=id || offlineSleep || episodesLeft==0 || downloadPanel!=null)return;
+                    double remaining;
+                    if(!double.TryParse(raw,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out remaining))return;
+                    if(remaining<0)EpisodeFinished(id,false);
+                    else Countdown(remaining);
+                }catch(InvalidOperationException){}
+                return;
+            }
+            if(DateTime.UtcNow>=sleepUntil)FinishSleep();
+            else if((sleepUntil-DateTime.UtcNow).TotalSeconds<=30)SleepAlert();
+        }
+        void FinishSleep(){
             sleepTimer.Stop();
-            if(closeAfterSleep){Close();return;}
+            if(closeAfterSleep){
+                // A Next Up transition can arrive inside a WebView2 callback.
+                if(watchPage!=null && localView==null)BeginInvoke(new Action(Close));
+                else Close();
+                return;
+            }
             if(localView!=null){CloseLocal();return;}
             var core=web.CoreWebView2;
-            if(core==null || !web.Visible)return;
+            if(core==null || !WebAvailable)return;
             core.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(media=>media.pause())");
             if(watchPage!=null)SleepLanding();
         }
 
         void SleepChoices(ToolStripItemCollection items)
         {
-            if(sleepTimer.Enabled)items.Add("Cancel timer",null,delegate{sleepTimer.Stop();});
+            if(sleepTimer.Enabled)items.Add("Cancel timer",null,delegate{CancelEpisodeSleep();sleepTimer.Stop();});
             foreach(bool close in new[]{false,true}){
                 var action=new ToolStripMenuItem(close?"Stop and close Furrow":"Stop playback");
+                if(Episode(localView!=null?localItem:watchPage!=null?CurrentItem():null)){
+                    foreach(int n in new[]{1,2,3,4,5}){
+                        int count=n;bool exit=close;
+                        action.DropDownItems.Add(count==1?"After this episode":"After "+count+" episodes",null,delegate{StartEpisodes(count,exit);});
+                    }
+                    action.DropDownItems.Add(new ToolStripSeparator());
+                }
                 foreach(int minutes in new[]{5,10,15,20,30,45,60,90,120,180}){
                     int duration=minutes;bool exit=close;
                     action.DropDownItems.Add(minutes+" minutes",null,delegate{StartSleep(TimeSpan.FromMinutes(duration),exit);});
@@ -178,17 +263,28 @@ namespace Furrow.SiloDev
         {
             var menu = new ContextMenuStrip { Font = Font };
             menu.Closed += delegate { BeginInvoke(new Action(menu.Dispose)); };
+            if(CanMini)menu.Items.Add("Playback statistics    Ctrl+Shift+I",null,delegate{ToggleStats();});
             if(web.Visible && localView==null && server!=null && watchPage==null && !PartyRoute(web.CoreWebView2.Source))
                 menu.Items.Add("Silo playback settings",null,delegate{WebAction("playback-settings");});
             if(watchPage!=null&&localView==null)
                 menu.Items.Add("Silo subtitles and search",null,delegate{WebAction("subtitle-search");});
-            if (watchPage != null) menu.Items.Add("What did they say?    F6",null,delegate{PlayerAction("replay");});
-            var sleep=new ToolStripMenuItem(SleepLabel);
+            if (watchPage != null) menu.Items.Add("What did they say?    "+Hint(Keys.F6),null,delegate{PlayerAction("replay");});
+            var sleep=new ToolStripMenuItem(SleepLabel+"    "+Hint(Keys.Control|Keys.Shift|Keys.S));
             SleepChoices(sleep.DropDownItems);
             menu.Items.Add(sleep);
+            if(CanMini)menu.Items.Add((mini?"Exit mini player":"Mini player")+"    "+Hint(Keys.Control|Keys.M),null,delegate{ToggleMini();});
+            var desktop=new ToolStripMenuItem("Desktop preferences");
+            desktop.DropDownItems.Add(new ToolStripMenuItem("Mini player on app switch",null,delegate{
+                desktopPrefs.autoMini=!desktopPrefs.autoMini;SaveDesktopPreferences();
+            }){Checked=desktopPrefs.autoMini});
+            desktop.DropDownItems.Add(new ToolStripMenuItem("Autoplay downloaded episodes",null,delegate{
+                desktopPrefs.autoplay=!desktopPrefs.autoplay;SaveDesktopPreferences();
+            }){Checked=desktopPrefs.autoplay});
+            desktop.DropDownItems.Add("Keyboard shortcuts",null,delegate{BeginInvoke(new Action(EditShortcuts));});
+            menu.Items.Add(desktop);
             ExperienceMenu(menu);
-            menu.Items.Add("Downloads    Ctrl+D",null,delegate{ShowDownloads();});
-            menu.Items.Add("On-screen keyboard    F4",null,delegate{if(setup.Visible)OpenKeyboard();else WebAction("keyboard");});
+            menu.Items.Add("Downloads    "+Hint(Keys.Control|Keys.D),null,delegate{ShowDownloads();});
+            menu.Items.Add("On-screen keyboard    "+Hint(Keys.F4),null,delegate{if(setup.Visible)OpenKeyboard();else WebAction("keyboard");});
             menu.Items.Add(new ToolStripSeparator());
 
             var scale = new ToolStripMenuItem("Interface size   " + zoom + "%");
@@ -205,7 +301,7 @@ namespace Furrow.SiloDev
                 menu.Items.Add("Return to " + previousRoute.Host, null, delegate { OfferRoute(previousRoute, this); });
             menu.Items.Add("Change server    Ctrl+L", null, delegate { Shortcut(Keys.Control | Keys.L); });
             menu.Items.Add("Cinema automation",null,delegate{BeginInvoke(new Action(RoutineSettings));});
-            menu.Items.Add("Fullscreen    F11", null, delegate { Shortcut(Keys.F11); });
+            menu.Items.Add("Fullscreen    "+Hint(Keys.F11), null, delegate { Shortcut(Keys.F11); });
             menu.Items.Add("Furrow settings",null,delegate{BeginInvoke(new Action(ShowFurrowSettings));});
             if(pendingVersion!=null)
                 menu.Items.Add("Install "+pendingVersion+" and restart",null,delegate{InstallUpdate();});

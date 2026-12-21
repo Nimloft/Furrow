@@ -19,7 +19,7 @@ Furrow is free and open source. You’ll need access to a Silo server.
 
 1. Install [Furrow-Setup.exe](https://github.com/Nimloft/Furrow/releases/latest/download/Furrow-Setup.exe) on Windows 10 or 11 x64. Furrow uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 2. Enter your server address, including `https://` or `http://` and any base path. Sign in and choose your profile.
-3. Select a title to start watching. Press **F11** for fullscreen or **F2** for desktop tools.
+3. Select a title to start watching. Press **F11** for fullscreen, **F2** for settings or **Shift+F2** for quick tools.
 
 ![Furrow’s Connect to Silo screen with the server address field and on-screen keyboard shortcut](docs/media/connect.png)
 
@@ -39,6 +39,8 @@ Open Downloads again when you’re online to sync progress. Offline files need a
 
 ## Make playback your own
 
+Press **F2** to manage saved servers, choose a theme, customise shortcuts or enable automatic mini mode. Under **Desktop**, you can minimise Furrow to the tray, turn on notifications and restore the previous page when you return. **Playback** includes offline autoplay, mini player options and a sleep timer. During its final 30 seconds, choose **Keep watching** to cancel an episode timer.
+
 Silo handles audio languages, subtitles, Next Up, Requests and Watch Party where supported. Furrow adds a short dialogue replay, saved moments, episode recaps and a sleep timer. Cinema Automation can enter fullscreen and dim a local WLED light during playback.
 
 ![Silo playback settings in Furrow with the desktop settings entry and Omega speed comparison](docs/media/playback.png)
@@ -48,11 +50,14 @@ On Omega servers, **Compare speeds** shows latency and live throughput for avail
 | Shortcut | Action |
 | --- | --- |
 | Alt+Left | Return to the previous page |
-| F2 | Open Furrow tools or subtitle controls during playback |
+| F2 | Open Furrow settings |
+| Shift+F2 | Open quick tools and subtitle controls |
+| Ctrl+Shift+I | Toggle playback statistics |
 | F4 | Show the on-screen keyboard |
 | F6 | Replay 15 seconds with temporary subtitles when available |
 | B | Save a moment |
-| Ctrl+Shift+S | Set a sleep timer |
+| Ctrl+Shift+S | Set a sleep timer by time or episode count |
+| Ctrl+M | Toggle the always-on-top mini player |
 | Ctrl+D | Open Downloads |
 | Ctrl+L | Change server |
 | F11 | Enter or leave fullscreen |

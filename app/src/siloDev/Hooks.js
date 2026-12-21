@@ -1,6 +1,6 @@
 // Furrow's contract with the Silo web client. Every Silo selector or English
 // label a Furrow feature relies on is listed in hooks.json, which the host
-// prepends as window.frHookList. Features look hooks up here, and F2 →
+// prepends as window.frHookList. Features look hooks up here, and Shift+F2 →
 // Integration health reports which ones the current server still provides.
 // scripts/check-silo-hooks.ps1 checks the same list against a server's bundle.
 (()=>{

@@ -33,7 +33,22 @@ namespace Furrow.SiloDev
             core.SourceChanged += (sender, change) => {
                 CloseKeyboard();
                 bool wasWatching=watchPage!=null;
+                var previous=wasWatching?ItemFromRoute(server,watchPage):null;
                 watchPage=IsWatch(core.Source)&&!PartyRoute(core.Source)?core.Source:null;
+                if(localView==null){
+                    miniButton.Visible=CanMini;
+                    if(!CanMini)ExitMini();
+                    if(episodesLeft>0 && !offlineSleep){
+                        var next=watchPage==null?null:CurrentItem();
+                        if(!Episode(next))CancelEpisodeSleep();
+                        else if(previous!=next){
+                            // Next Up can replace the video before its ended event is observed.
+                            EpisodeFinished(previous,false);
+                            countedEpisode=null;
+                            if(IsDisposed)return;
+                        }
+                    }
+                }
                 if(!wasWatching && watchPage!=null)BeginCinema();
                 if(wasWatching && watchPage==null)EndCinema();
             };

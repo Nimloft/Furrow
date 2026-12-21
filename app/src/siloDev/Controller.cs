@@ -17,7 +17,7 @@ namespace Furrow.SiloDev
         readonly JavaScriptSerializer json=new JavaScriptSerializer();
         async void WebAction(string action,string value=null){
             var core=web.CoreWebView2;
-            if(core==null || !web.Visible || !SameOrigin(server,new Uri(core.Source)))return;
+            if(core==null || !WebAvailable || !SameOrigin(server,new Uri(core.Source)))return;
             try{
                 var response=await core.ExecuteScriptAsync("window.frControl?.("+json.Serialize(action)+","+json.Serialize(value)+")");
                 if(response=="\"downloads\"" && !IsDisposed && core==web.CoreWebView2)ShowDownloads();
@@ -119,10 +119,17 @@ namespace Furrow.SiloDev
                 keyboard.Controls.Add(b,i%10,i/10);
             }
             PaintKeys();
+            FitKeyboard();
+        }
+        void FitKeyboard(){
+            if(keyboard==null || keyboard.IsDisposed)return;
+            keyboard.Height=Math.Min(290,Math.Max(160,ClientSize.Height/2));
+            if(setup.Visible)CenterSetup();
         }
         void CloseKeyboard(){
             if(keyboard==null)return;
             keyboard.Dispose();keyboard=null;
+            if(setup.Visible)CenterSetup();
             if(setup.Visible)address.Focus();else web.Focus();
         }
         string KeyLabel(int n){

@@ -6,7 +6,7 @@ Keep the adjacent DLLs. This is a local development
 image without an installer or automatic updates.
 
 The installed build uses %LOCALAPPDATA%\Furrow\Standalone and checks for
-signed updates at startup. Use F2 to check manually or install a ready
+signed updates at startup. Use F2 → About to check manually or install a ready
 update. Installation restarts Furrow. The installer uses the same app
 identity as 0.9.0, but the new profile needs a fresh Silo sign-in.
 
@@ -15,16 +15,22 @@ identity as 0.9.0, but the new profile needs a fresh Silo sign-in.
 Furrow keeps the connected server's navigation, Home rows, account settings,
 Requests, Watch Party and player. Noir adds warm dark surfaces, a compact
 toolbar, full-width title sections and more episode cards on larger displays.
-F2 lets you restore Silo's appearance or bring Noir back.
+F2 → Appearance lets you restore Silo's appearance or bring Noir back.
 
 Plan offers Tonight's Pick, Finish by and Channels, saved moments and episode recaps. Press Ctrl+Shift+S to stop playback on a timer
 and optionally close Furrow.
 
 ## Playback
 
-F2 → Silo playback settings opens the server’s own preferences. Silo applies
+Streaming.js uses Silo's version metadata and the WebView2 MediaSource HDR10 probe to
+request segmented 4K HEVC playback for compatible v3 sessions. The on-by-default
+switch is under F2 → Playback. Silo still picks tracks, applies quality and bitrate
+limits, and handles recovery. No media URLs or authentication details are retained
+by the negotiation code.
+
+Shift+F2 → Silo playback settings opens the server’s own preferences. Silo applies
 Next Up, HDR and SDR subtitle brightness and preferred or original language
-according to the connected profile and server version. F2 → Silo subtitles
+according to the connected profile and server version. Shift+F2 → Silo subtitles
 and search opens the player’s own controls during playback. If the search
 command isn't recognised, use search in the Silo subtitle menu.
 
@@ -33,7 +39,7 @@ a moment. Silo owns playback timing, credits, queues, intro skipping and party s
 
 ## Downloads and Windows controls
 
-Open a movie or episode, then select Downloads, press Ctrl+D or use F2.
+Open a movie or episode, then select Downloads, press Ctrl+D or use F2 → Downloads.
 Furrow uses Silo's current profile and device. It requests original quality
 when creating downloads. On episode pages, Download whole season checks
 server support and confirms the episode count before starting. Episodes
@@ -47,7 +53,7 @@ Open an episode, press Ctrl+D and choose **Follow from this episode**.
 Confirm to keep up to three unwatched episodes per show, starting with
 that episode. Furrow checks on opening Downloads, after local playback
 and periodically while browsing. The app must be running and signed in.
-Original-quality downloads can use metered data. Silo must permit downloads.
+Manual downloads can use metered data. Smart Downloads requires an unmetered connection by default. Silo must permit downloads.
 
 The Smart limit button cycles through 5, 10, 20 (default), 50, 100 and
 200 GiB for the current profile and device. Reducing it keeps existing
@@ -75,11 +81,11 @@ forward. The taskbar also shows playback progress.
 
 ## Omega routes
 
-On an Omega server open Settings > Playback or F2 > Test Omega routes.
+On an Omega server open Settings > Playback or Shift+F2 > Test Omega routes.
 Choose Compare speeds to start a private test inside the main window.
 Furrow plots live speed and shows ping for Direct, CDN and CDN2. After a full test
 Furrow offers the recommended Silo route and keeps five recent results
-locally. F2 > Omega routes and recovery opens the saved results. During
+locally. Shift+F2 > Omega routes and recovery opens the saved results. During
 playback use Ctrl+Shift+R. After changing routes Silo may require a new
 sign-in and uses its saved progress.
 
@@ -94,7 +100,7 @@ before launching the new executable. Use -Release -Version 1.0.0 with Inno Setup
 
 ## Troubleshooting
 
-F2 → Troubleshooting has Integration health, Copy diagnostics and Open log
+Shift+F2 → Troubleshooting has Integration health, Copy diagnostics and Open log
 folder. The log is Logs\furrow.log in the profile folder, rotated at 1 MiB,
 with signed links and tokens redacted. Copy diagnostics adds versions,
 settings and hook health, removes the server address, and puts the result

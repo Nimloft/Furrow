@@ -16,31 +16,79 @@ have separate Windows profiles. Credentials do not belong in the repository.
 
 ### Omega routes
 
-On detected Omega servers choose **Menu → Compare speeds** or **Settings → Playback → Connection → Compare speeds** for live route speeds and ping. Use **F2 → Omega routes and recovery** or **Ctrl+Shift+R** during playback to review saved results. Choose **Select** and confirm to change routes. You may need to sign in again.
+On detected Omega servers choose **Menu → Compare speeds** or **Settings → Playback → Connection → Compare speeds** for live route speeds and ping. Use **Shift+F2 → Omega routes and recovery** or **Ctrl+Shift+R** during playback to review saved results. Choose **Select** and confirm to change routes. You may need to sign in again.
+
+### 4K HDR playback
+
+**F2 → Playback → Prefer segmented streaming for 4K HDR** is on by default. Reopen a title after changing it. Furrow checks WebView2 for HEVC Main 10 HDR10 and AAC support through Media Source Extensions. For recognised 2160p HEVC HDR versions on compatible Silo v3 servers, Furrow asks for HLS to avoid interrupted progressive byte-range requests. Turn the switch off to return to Silo’s default negotiation.
+
+Open **… → Playback info** in Silo to see the actual video resolution, play method and codecs. Direct Streaming can preserve 4K video while Silo converts audio to AAC or maps Dolby Vision to its HDR10 base. Silo still applies server rules, quality settings and connection limits. The switch leaves downloads and Watch Party playback alone.
 
 ### Playback tools
 
+- Press **Ctrl+M** during streaming or offline playback for a resizable, always-on-top mini player. Drag the centre of the top edge to move it and the corners to resize it. **Esc** or **Ctrl+M** restores the previous window. Furrow remembers the mini player's size and location as long as it still fits on a connected screen.
+- During an episode, open **Ctrl+Shift+S** and choose **Stop playback** or **Stop and close Furrow**, then one to five episodes. The current episode counts. In the final 30 seconds, **Keep watching** cancels the timer. Moving directly to another episode counts as finishing the previous one. Leaving the online player or closing Downloads during offline playback cancels the episode timer.
 - Open **Plan** for saved moments and episode recaps. Press **B** to save a timestamp or pause for bookmarks and intermission controls. Moments and recap data stay in this device’s Silo browser storage for the current profile. Clearing site data removes them.
-- **F2 → Cinema automation** controls fullscreen and optional WLED dimming. Furrow tries to restore brightness on exit.
+- **F2 → Playback → Cinema automation** controls fullscreen and optional WLED dimming. Furrow tries to restore brightness on exit.
 - Press **F11** or move the pointer to the top edge and select **Exit fullscreen**.
 - In Downloads, **Pause download** keeps the partial file. **Cancel download** discards it and stops the queue. Completed downloads stay on disk.
+
+Press **F11** for frameless fullscreen. Move the pointer during playback to reveal the top controls for seeking, pausing and exiting. Outside playback, move it to the top edge.
+
+Downloads cache a small poster when available. Partial files show download progress and saved videos show viewing progress.
+
+### Desktop settings
+
+Press **F2** to open settings. Use **Ctrl+F** to search across sections and edit matching controls. Clear the search to return to the selected page. Changes apply immediately unless an editor has a Save button. **Shift+F2** opens the quick tools menu.
+
+- **Playback** controls mini mode, offline autoplay, the sleep timer and cinema automation. The mini player’s controls appear when you move the pointer and hide after two seconds. Turn on edge snapping or 16:9 resizing, or choose an opacity from 50 to 100 percent.
+- **Desktop** lets you minimise to the Windows notification area while transfers continue. Double-click the tray icon to restore Furrow or right-click it for playback and exit. Closing the window still exits. Optional alerts cover transfers, verified updates and sleep timers. Windows notification settings can silence these alerts.
+- **Desktop** also controls startup. Furrow remembers window placement. Turn on page restoration to reopen supported library and title pages. Playback restoration opens a Silo watch route and uses Silo’s saved position. Party links, query parameters and offline playback are excluded.
+- **Appearance** offers Noir (OLED black), Slate, Light and Follow Windows, plus four accent colours and a custom RGB or hex picker. Apply saves the previewed colour. Compact density fits more rows in settings and Downloads. Reduce motion skips panel transitions. Choose the interface scale or turn off Furrow styling to return to Silo’s look.
+- **Downloads** sets the daily queue window and speed limit. **Shortcuts** configures player keys and optional global controls. When enabled, Ctrl+Shift+F7 rewinds ten seconds, Ctrl+Shift+F8 toggles playback and Ctrl+Shift+F9 advances ten seconds.
+- **Servers** lists up to twenty recently connected addresses. Selecting one opens that server. Forget removes an address from the list and keeps sign-in data. Use Silo’s sign-out control to end a session.
+- **About** shows the version, update status, release notes and Nimloft links.
+
+Press **Ctrl+Shift+I** during playback to toggle resolution, estimated media bitrate, dropped frames, available codec details, buffered time and connection information. Availability depends on the player and WebView2. Network estimates describe the browser connection. Use Compare speeds on Omega servers for a direct route test.
+
+### Playback preferences
+
+- **Mini player on app switch** shrinks playing video when you switch away and restores the window when you return. Paused playback stays in place. You can still open mini mode manually.
+- **Autoplay downloaded episodes** plays the next saved episode in the same season. A missing or unavailable episode stops the queue. The sleep timer takes priority.
+- **Shortcuts → Edit keyboard shortcuts** lets you change mini player, Downloads, sleep timer, dialogue replay, on-screen keyboard and fullscreen. Select a shortcut, press a new key combination and choose **Save**. Use **Restore defaults** and **Save** to reset. F2 always opens settings.
+
+Both playback options start off. These settings apply to this Windows app profile.
+
+### Download progress
+
+On a title page press **Ctrl+D → Add to queue**, or use **Queue season** on an episode. The queue belongs to the current server, device and profile. Pause it to reorder waiting titles with **Move up** or remove them with **Unqueue**. The **Download current title** and **Download whole season** commands start immediately.
+
+Queued starts follow local time. Equal start and end hours mean all day. An overnight window can run from 22:00 to 06:00. Furrow must be open and signed in. A transfer already running can finish after the window closes. Failed items retry after 30 and 60 seconds, then wait for a manual retry. The speed setting limits average file transfer speed, including immediate and Smart downloads.
+
+Open **Ctrl+D** to see saved manual and Smart downloads, partial files and free disk space. During a transfer Furrow shows average speed since the last start or resume. When the file size is known it also shows percentage and estimated time remaining for the current file.
+
+### Before travelling
+
+Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file sizes and asks WebView2 to load the first frame without changing playback progress. This check can catch missing files and unsupported formats. It cannot verify every frame or audio track. Resume incomplete downloads and test audio before leaving.
+
+**Ctrl+D → Smart Downloads → Metered networks** controls automatic transfers for the current profile. Furrow pauses by default if Windows reports a metered connection, roaming, a data limit or unknown cost. Smart Downloads retries on its next refresh. Manual downloads, streaming and progress sync can still use data.
 
 ### Desktop controls in 1.0.0
 
 - Use Silo’s sidebar, search, Home rows and profile settings. The Noir toolbar adds Moments, Plan and Downloads.
-- Press **Ctrl+Shift+S** or use **F2 → Sleep timer**. Choose a duration and whether to close Furrow after playback stops.
-- Use **F2 → Restore Silo appearance** to disable Noir.
+- Press **Ctrl+Shift+S** or use **F2 → Playback → Sleep timer**. Choose a duration and whether to close Furrow after playback stops.
+- Use **Shift+F2 → Restore Silo appearance** to disable Noir.
 - On supported title pages, use the top bar to jump to sections like Cast & Crew. On small screens the shortcuts collapse to keep the player controls accessible.
 - Open **Plan** for Tonight’s Pick, Finish by (plan around a deadline) and Channels. In Channels, join a programme already in progress and use Page Up or Page Down to surf.
 - Press F6 to replay 15 seconds with temporary subtitles. Follow a show from an episode in Ctrl+D to keep three unwatched episodes offline within your Smart Downloads limit.
-- Open **F2 → Silo playback settings** before playback. On supporting servers, Silo handles Next Up, separate HDR and SDR subtitle brightness, and original audio when no preference is set. Use Silo’s profile settings for preferred languages.
-- During playback, **F2 → Silo subtitles and search** opens the Silo controls. Select search in the subtitle menu if it does not open automatically.
+- Open **Shift+F2 → Silo playback settings** before playback. On supporting servers, Silo handles Next Up, separate HDR and SDR subtitle brightness, and original audio when no preference is set. Use Silo’s profile settings for preferred languages.
+- During playback, **Shift+F2 → Silo subtitles and search** opens the Silo controls. Select search in the subtitle menu if it does not open automatically.
 - Offline playback requires a WebView2-supported container and codecs. For incompatible files, reconnect and play through Silo.
 - Download movies, episodes and supported seasons with Ctrl+D. Open Downloads after reconnecting to sync offline progress.
 - Use Silo’s profile settings for unwatched episode images and descriptions. Open Silo’s own Requests and Watch Party from Menu where available. Furrow leaves recognised party routes in Silo’s player.
-- If something looks wrong, **F2 → Troubleshooting** shows Integration health and copies redacted diagnostics for an issue report.
+- If something looks wrong, **Shift+F2 → Troubleshooting** shows Integration health and copies redacted diagnostics for an issue report.
 - Use a gamepad, the F4 on-screen keyboard and Windows taskbar controls in the main window. Omega users can compare routes in Playback settings.
-- Furrow checks for updates at launch, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → Check for updates**.
+- Furrow checks for updates at launch, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → About → Check for updates**.
 
 [Full changelog](https://github.com/Nimloft/Furrow/blob/v1.0.0/CHANGELOG.md)
 

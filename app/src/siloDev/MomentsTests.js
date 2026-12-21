@@ -3,6 +3,8 @@
   const assert=(value,name)=>{if(!value)throw Error(name)};
   const click=name=>{
     const b=[...document.querySelectorAll('.fr-context button')].find(n=>n.textContent===name);
+    const dialog=q('.fr-context');
+    assert(dialog.scrollWidth<=dialog.clientWidth+1,'Horizontal overflow in '+dialog.ariaLabel);
     assert(b,'Missing '+name+' '+q('.fr-context output')?.textContent);b.click();
   };
   const input=name=>q('.fs-body [aria-label="'+name+'"]');

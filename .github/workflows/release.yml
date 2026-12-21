@@ -118,12 +118,15 @@ jobs:
             $check = Start-Process $exe -ArgumentList '--check' -Wait -PassThru
             if ($check.ExitCode -ne 0) { throw 'Installed furrow.exe failed its playback check' }
             if ((Get-Item $exe).VersionInfo.FileVersion -ne "$version.0") { throw 'Installed version mismatch' }
+            if ((Get-Item $exe).VersionInfo.CompanyName -ne 'Nimloft') { throw 'Installed company mismatch' }
             if (Test-Path "$app/runtime") { throw 'Old runtime detected' }
             $verify = Start-Process $exe -ArgumentList '--verify-update','download' -WorkingDirectory $PWD -Wait -PassThru
             if ($verify.ExitCode -ne 0) { throw 'Installed Furrow rejected its own signed installer' }
             foreach ($lnk in $shortcuts) { if (-not (Test-Path $lnk)) { throw "Shortcut missing: $lnk" } }
             if (-not (Test-Path $uninstallKey)) { throw 'Uninstall entry missing' }
-            $listed = (Get-ItemProperty $uninstallKey).DisplayVersion
+            $entry = Get-ItemProperty $uninstallKey
+            if ($entry.Publisher -ne 'Nimloft' -or $entry.URLInfoAbout -ne 'https://nimloft.com/') { throw 'Unexpected publisher metadata' }
+            $listed = $entry.DisplayVersion
             if ($listed -ne $version) { throw "Uninstall entry lists version $listed" }
           }
 

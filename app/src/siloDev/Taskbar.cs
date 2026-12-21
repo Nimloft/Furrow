@@ -46,7 +46,9 @@ namespace Furrow.SiloDev
             }
         }
         void ShowProgress(double seconds,double duration,bool paused,bool next){
-            if(taskbar==null || IsDisposed)return;
+            if(IsDisposed)return;
+            if(playFull!=null)playFull.Text=duration>0?(paused?"Play":"Pause"):"Play / pause";
+            if(taskbar==null)return;
             bool visible=duration>0 && seconds>=0 && !double.IsInfinity(duration);
             int state=visible?(paused?1:2)+(next?4:0):0;
             try{

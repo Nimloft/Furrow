@@ -161,13 +161,13 @@
   function release(){if(session?.recap&&ready())save();session=null;detail={}}
   const video=()=>document.querySelector('video');
   function webTick(v){
-    if(!current()||!v?.readyState||!Number.isFinite(v.duration)){clock?.remove();return}
+    if(!current()||!v?.readyState||v.error||!Number.isFinite(v.duration)){clock?.remove();return}
     const quote=[...v.textTracks].map(t=>t.activeCues?.[0]?.text).find(Boolean);
     const a=tick(v.currentTime,v.duration,v.paused,v.ended,quote);
     if(a.seek!=null){v.currentTime=a.seek;if(v.ended)v.play().catch(()=>{})}
     if(a.resume)v.play().catch(()=>{});
     if(a.stop)v.pause();
-    if(!a.status||dialog?.open){clock?.remove();return}
+    if(!a.status||v.duration-v.currentTime<1||dialog?.open){clock?.remove();return}
     if(!clock){
       clock=el('div',null,'fs-toast fr-paused');
       clock.append(el('span'),btn('Save moment',()=>message(mark(video().currentTime,'')?'Moment saved':'Unable to save moment')),

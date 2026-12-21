@@ -6,8 +6,8 @@
   --primary-foreground:var(--fr-ink)!important;
   --primary-mark:var(--fr-key)!important;
   --primary-mark-high-contrast:var(--fr-key)!important;
-  --primary-text:var(--fr-key)!important;
-  --primary-text-high-contrast:var(--fr-key)!important;
+  --primary-text:var(--fr-link)!important;
+  --primary-text-high-contrast:var(--fr-link)!important;
   --sidebar:var(--fr-panel)!important;
   --sidebar-primary:var(--fr-key)!important;
   --sidebar-primary-foreground:var(--fr-ink)!important;
@@ -134,7 +134,7 @@ section.settings-section button[role=combobox] {border-radius:10px;background-co
 .fr-filters label{flex:1;font-size:13px}
 .fr-count{margin:16px 0;color:var(--fr-muted);font-size:13px}
 .fr-editor .fr-result{display:flex;width:100%;align-items:center;text-align:left;gap:15px;background:transparent;border:0;border-top:1px solid #ffffff12;border-radius:0;padding:11px 4px}
-.fr-editor .fr-result:is(:hover,:focus-visible){background:#ffffff0f;color:white;border-radius:10px}
+.fr-editor .fr-result:is(:hover,:focus-visible){background:var(--fr-raised);color:var(--fr-text);border-radius:10px}
 .fr-result img{width:56px;height:80px;border-radius:6px;object-fit:cover}
 .fr-result small{display:block;color:var(--fr-muted);margin-top:6px;font-weight:500}
 .fr-editor button:disabled{cursor:default;opacity:.45}
@@ -177,7 +177,16 @@ section.settings-section button[role=combobox] {border-radius:10px;background-co
 .fr-context,.fs-toast{background:var(--fr-panel,#15161a);color:var(--fr-text,#fff);font:14px/1.5 "Segoe UI",sans-serif;border:1px solid var(--fr-edge,#333);border-radius:12px}
 dialog.fr-context{width:min(660px,88vw);max-height:78vh;padding:24px;box-sizing:border-box}
 .fr-context::backdrop{background:#0009}
-.fr-context h2{margin:0 84px 14px 0;font-size:21px}
+.fr-context h2{margin:0 100px 14px 0;font-size:21px;overflow-wrap:anywhere}
+.fr-context :is(input,button,select),.fr-editor :is(input,button,select,label){min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.fr-context,.fr-editor,.fs-toast{overflow-wrap:anywhere}
+.fs-toast{box-sizing:border-box}
+@media(max-width:480px){
+  dialog.fr-context{padding:14px}
+  .fr-context .fs-close{top:10px;right:10px}
+  dialog.fr-editor{padding-inline:12px}
+  .fr-editor>.fr-line:first-child{position:static}
+}
 .fr-context p{color:var(--fr-muted)}
 .fr-context .fs-close{position:absolute;top:18px;right:18px}
 .fr-context .fs-line,.fr-paused{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -188,11 +197,11 @@ dialog.fr-context{width:min(660px,88vw);max-height:78vh;padding:24px;box-sizing:
 .fr-context button,.fr-paused button{cursor:pointer}
 .fr-context button:hover,.fr-paused button:hover{color:var(--fr-key)}
 .fs-toast{position:fixed;top:6%;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;padding:10px 15px;z-index:2147483647}
-.fr-paused{top:14%;background:#111214ed}
+.fr-paused{top:14%;background:var(--fr-panel,#111214);box-shadow:0 4px 20px #0005}
 .fr-paused span{margin-right:8px}
-.fr-context output{color:var(--fr-key)}
+.fr-context output{color:var(--fr-link)}
 /* Plan hub: Tonight's pick, Finish by and Channels behind one Home button. */
-.fr-plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:12px}
+.fr-plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin-top:12px}
 .fr-editor .fr-plan-option{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;padding:14px;min-height:72px}
 .fr-plan-option strong{font-size:1.25em}
 .fr-plan-option small{font-weight:400;opacity:.8}
@@ -406,13 +415,12 @@ main[data-fr-home]>.fr-pagebar button:is(:hover,:focus-visible){border-color:#ff
 @media(max-height:570px){.fr-marquee{height:255px}.fr-title-art{height:64px}.fr-marquee-copy p{-webkit-line-clamp:2}}
 @media(prefers-reduced-motion:reduce){.fr-title-art,.fr-backdrop-art{transition:none}}
 
-main img{image-rendering:auto!important}
-/* Low specificity lets Silo's spoiler filters take precedence. */
-:where(main :is(.section-row,.media-card-longpress,.media-card) img[data-fr-still]:not([class*=logo],[data-furrow-logo])) {
- filter:blur(.45px)
-}
-@media(min-resolution:1.5dppx){
- :where(main img[data-fr-still]:not([class*=logo],[data-furrow-logo])){filter:blur(.3px)}
-}
 .fr-backdrop-art{width:84%;mask-image:linear-gradient(90deg,transparent,#000 24%)}
 .fr-backdrop-art.fr-small{width:60%;mask-image:linear-gradient(90deg,transparent,#000 38%)}
+@media(prefers-reduced-motion:no-preference){
+  :root[data-fr-motion=on] :is(.fr-editor,.fr-context)[open]{animation:fr-slide-in .16s ease-out}
+  @keyframes fr-slide-in{from{opacity:0;translate:10px 0}to{opacity:1;translate:0 0}}
+}
+:root[data-fr-density=compact] .fr-context .fs-line{padding:5px 0}
+:root[data-fr-density=compact] .fr-editor .fr-programme{padding:6px}
+:root[data-fr-density=compact] :is(.fr-editor,.fr-context) :is(button,input,select){padding:5px 8px;min-height:30px}

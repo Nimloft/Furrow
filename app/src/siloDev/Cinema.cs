@@ -43,7 +43,7 @@ namespace Furrow.SiloDev
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=Font,
                 ClientSize=new Size(480,274),BackColor=BackColor,ForeColor=ForeColor}){
                 var content=DialogContent(form);
-                var full=new CheckBox{Left=28,Top=26,Width=400,Height=32,Checked=rows[0]=="True",Text="Go fullscreen during playback"};
+                var full=new ToggleSwitch(Palette){Left=28,Top=26,Width=400,Height=32,Checked=rows[0]=="True",Text="Go fullscreen during playback"};
                 var lamp=new TextBox{Left=28,Top=108,Width=420,Text=rows[2],BackColor=RGB(Palette.Raised),
                     ForeColor=RGB(Palette.Text),BorderStyle=BorderStyle.FixedSingle,AccessibleName="WLED address"};
                 var save=new ActionButton{Text="Save routine",Left=268,Width=180,Top=170,Height=48};

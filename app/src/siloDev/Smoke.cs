@@ -46,7 +46,7 @@ namespace Furrow.SiloDev
                         await stream.WriteAsync(reply,0,reply.Length);continue;
                     }
                     if(request.StartsWith("GET /poster ") || request.StartsWith("GET /api/v2/artwork/") && !request.StartsWith("GET /api/v2/artwork/fallback ")){
-                        var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nConnection: close\r\n\r\n<svg xmlns='http://www.w3.org/2000/svg' width='30' height='40'/>");
+                        var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nConnection: close\r\n\r\n<svg xmlns='http://www.w3.org/2000/svg' width='30' height='40'><rect width='30' height='40' fill='#23506c'/><circle cx='16' cy='14' r='8' fill='#ffd189'/><path d='M0 26L12 16L30 32V40H0' fill='#142539'/></svg>");
                         await stream.WriteAsync(response,0,response.Length);continue;
                     }
                     if(request.Contains("/json/state ")){
@@ -70,9 +70,9 @@ namespace Furrow.SiloDev
                         else if(request.Contains("/watch/episode")){
                             int number;int.TryParse(request.Split(' ')[1].Last().ToString(),out number);
                             dataBody=new {content_id="episode:"+number,series_id="series:sample",season_number=1,episode_number=number,
-                               series_title="Demo series",title="Title",cast=new[]{new{name="Test actor",character="Hero"}},intro=new{start_seconds=1,end_seconds=3},credits=new{start_seconds=55},versions=new[]{new {file_id=number}}};
+                               series_poster_url="/api/v2/artwork/show",series_title="Demo series",title="Title",cast=new[]{new{name="Test actor",character="Hero"}},intro=new{start_seconds=1,end_seconds=3},credits=new{start_seconds=55},versions=new[]{new {file_id=number}}};
                         }
-                        else if(request.Contains("/watch/"))dataBody=new {title="Test film",content_id="movie:sample",versions=new[]{new {file_id=42}}};
+                        else if(request.Contains("/watch/"))dataBody=new {poster_url="/api/v2/artwork/film",title="Test film",content_id="movie:sample",versions=new[]{new {file_id=42}}};
                         else if(request.Contains("/sync/")){synced=true;dataBody=new {items=new[]{new {status="success"}}};}
                         else if(request.StartsWith("PATCH"))completed=true;
                         else{
@@ -107,7 +107,8 @@ namespace Furrow.SiloDev
                         await stream.WriteAsync(clip, 0, clip.Length);
                         continue;
                     }
-                    var title = request.StartsWith("GET /silo/ ") ? "Silo " + version : "Other";
+                    var title = request.StartsWith("GET /silo/ ") ? "Silo " + version :
+                        request.StartsWith("GET /silo/item/movie:sample ") ? "Saved film" : "Other";
                     var data = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<title>" + title + "</title><script>requestAnimationFrame(()=>window.firstTheme=document.documentElement.dataset.frTheme||'missing')</script><body>Loading...<script>setTimeout(()=>{if(document.body.innerText.trim()==='Loading...')document.body.innerHTML='<main><h1>Ready</h1></main>'},450)</script></body>");
                     await stream.WriteAsync(data, 0, data.Length);
                 }catch(IOException ex){
@@ -196,17 +197,63 @@ namespace Furrow.SiloDev
                         ].map(async r=>(await r).text())).then(values=>window.identityResult=values.join(','))");
                         await WaitFor(core,"window.identityResult");
                         Check(await core.ExecuteScriptAsync("identityResult==='furrow,none'")=="true","Silo API receives Furrow name and original device ID, ordinary requests unchanged");
+                        await core.ExecuteScriptAsync(Resource("StreamingTests",false).Replace("/* STREAMING_SCRIPT */",Resource("Streaming",false)));
+                        await WaitFor(core,"!!window.streamingTest");
+                        var streamChecks=await core.ExecuteScriptAsync("window.streamingTest");
+                        Check(streamChecks.StartsWith("[") && form.json.Deserialize<string[]>(streamChecks).Length==15,"4K streaming negotiation "+streamChecks);
                         await core.ExecuteScriptAsync("performance.clearResourceTimings();history.pushState({},null,'/silo/item/movie%3Aheat-1995?libraryId=3')");
                         await Until(() => form.CurrentItem() == "movie:heat-1995", "cached item without catalog request");
                         await core.ExecuteScriptAsync("history.pushState({},null,'/watch/episode%3Atest-2?restart=1')");
                         await Until(() => form.CurrentItem() == "episode:test-2", "episode watch route after in-page navigation");
                         Check(!core.IsMuted,"Silo Web owns the audio session");
                         await Until(()=>!form.splash.Visible,"splash dismissed after content");
+                        var beforeMini=form.WindowState;
+                        await Choose(form,"Mini player");
+                        Check(form.mini && form.TopMost && !form.caption.Visible && form.web.Bounds==form.ClientRectangle &&
+                            form.ClientSize.Width==480 && form.ClientSize.Height==270,"title-free always-on-top player");
+                        Func<int,int> topHit=x=>SendMessage(form.Handle,0x84,IntPtr.Zero,
+                            new IntPtr(((form.Top+2)<<16)|((form.Left+x)&65535))).ToInt32();
+                        Check(topHit(form.Width/2)==2 && topHit(40)==12,"mini player moves from top centre and resizes near corner");
+                        await Until(()=>form.miniBar.Visible,"mini player hover controls");
+                        form.lastPointer=form.PointToClient(Cursor.Position);
+                        form.hideBar=DateTime.MinValue;
+                        if(!form.miniBar.Bounds.Contains(form.lastPointer))await Until(()=>!form.miniBar.Visible,"mini controls auto-hide");
+                        form.Width=420;
+                        var miniBounds=form.Bounds;
+                        Check(form.Width==420 && form.Shortcut(Keys.Escape) && !form.TopMost && form.caption.Visible && form.WindowState==beforeMini,"resize mini player and restore window");
+                        form.desktopPrefs=new DesktopPreferences();
+                        form.ReadDesktopPreferences();
+                        form.ToggleMini();
+                        Check(form.Bounds==miniBounds,"restore saved mini player bounds from disk");
+                        form.desktopPrefs.lockRatio=true;
+                        var rect=new WindowEdges{left=20,top=20,right=720,bottom=320};
+                        var param=System.Runtime.InteropServices.Marshal.AllocHGlobal(16);
+                        try{
+                            System.Runtime.InteropServices.Marshal.StructureToPtr(rect,param,false);
+                            SendMessage(form.Handle,0x214,new IntPtr(2),param);
+                            var resized=(WindowEdges)System.Runtime.InteropServices.Marshal.PtrToStructure(param,typeof(WindowEdges));
+                            int cw=resized.right-resized.left-form.Width+form.ClientSize.Width;
+                            int ch=resized.bottom-resized.top-form.Height+form.ClientSize.Height;
+                            Check(Math.Abs(ch-cw*9.0/16)<1,"mini player locks client aspect ratio");
+                        }finally{System.Runtime.InteropServices.Marshal.FreeHGlobal(param);}
+                        form.desktopPrefs.lockRatio=false;
+                        form.ExitMini();
+                        await TestShortcuts(form);
+                        await Choose(form,"Sleep timer","Stop playback","After 2 episodes");
+                        await core.ExecuteScriptAsync("history.replaceState({},null,'/watch/episode:test-2?restart=2')");
+                        Check(form.episodesLeft==2,"same episode does not advance timer");
+                        await core.ExecuteScriptAsync("history.pushState({},null,'/watch/episode:test-3')");
+                        await Until(()=>form.episodesLeft==1,"Next Up counts one episode");
+                        await Choose(form,"Sleep timer","Cancel timer");
+                        Check(!form.sleepTimer.Enabled && form.episodesLeft==0,"cancel episode timer");
                         using(var returning=new Furrow(Path.Combine(form.home,"saved-start")){Opacity=0}){
                             Directory.CreateDirectory(returning.home);
                             File.WriteAllText(returning.ServerFile,url);
+                            returning.desktopPrefs.restorePage=true;
+                            returning.desktopPrefs.page=url+"item/movie:sample?transient=1";
                             returning.Show();
-                            await Until(()=>returning.web.CoreWebView2!=null && returning.web.CoreWebView2.DocumentTitle=="Silo 1" && !returning.splash.Visible,"saved server launch");
+                            await Until(()=>returning.web.CoreWebView2!=null && returning.web.CoreWebView2.DocumentTitle=="Saved film" && !returning.splash.Visible,"saved server launch");
+                            Check(returning.CurrentItem()=="movie:sample" && new Uri(returning.web.CoreWebView2.Source).Query=="","launch restores the previous title without query data");
                             Check(returning.splash.PaintedFrames>=12 && !returning.setup.Visible,"saved server paints logo before content");
                             returning.alreadyRetried=true;
                             returning.RecoverBrowser();
@@ -307,19 +354,26 @@ namespace Furrow.SiloDev
                                 label.fontSize==='20px' && label.letterSpacing==='normal';
                         })()")=="true","sidebar uses integer-sized vector mark and uncompressed lettering");
                         form.WindowState=FormWindowState.Maximized;
-                        bool settingsReady=false,inspected=false,frameReady=false,darkScroll=false;
+                        bool settingsReady=false,inspected=false,frameReady=false,darkScroll=false,aboutReady=false;
                         using(var inspect=new System.Windows.Forms.Timer{Interval=150}){
                             inspect.Tick+=delegate{
                                 var dialog=form.OwnedForms.FirstOrDefault(w=>w.Text=="Furrow settings");
                                 if(dialog==null)return;
                                 inspect.Stop();
-                                var content=dialog.Controls.OfType<Panel>().Single(p=>p.Dock==DockStyle.Fill);
+                                var host=dialog.Controls.OfType<Panel>().Single(p=>p.Dock==DockStyle.Fill);
+                                var content=(Panel)host.Controls["About"];
                                 var notes=content.Controls.OfType<TextBox>().Single();
+                                var line=content.Controls.OfType<LinkLabel>().Single();
+                                var links=line.Links.Cast<LinkLabel.Link>().ToArray();
+                                aboutReady=line.Visible && line.CanSelect && content.ClientRectangle.Contains(line.Bounds) &&
+                                    line.Text.Contains("Published by Nimloft") && line.Text.EndsWith("Donate") &&
+                                    links.Select(l=>line.Text.Substring(l.Start,l.Length)).SequenceEqual(new[]{"Nimloft","Donate"}) &&
+                                    links.Select(l=>(string)l.LinkData).SequenceEqual(new[]{"https://nimloft.com/","https://ko-fi.com/nimloft"});
                                 settingsReady=content.Controls.OfType<TextBox>().Any(t=>t.Text.Length>0 && !t.Focused && t.SelectionLength==0) &&
                                     content.Controls.OfType<Button>().Any(b=>b.Text=="Check for updates" && b.Enabled && b.Visible &&
                                         b.ForeColor==RGB(form.Palette.Ink) && b.BackColor==RGB(form.Palette.Primary));
                                 frameReady=form.caption.Top==0 && Screen.FromControl(form).WorkingArea.Equals(form.RectangleToScreen(form.ClientRectangle))
-                                    && dialog.FormBorderStyle==FormBorderStyle.None && content.Top==form.caption.Height &&
+                                    && dialog.FormBorderStyle==FormBorderStyle.None && host.Top==form.caption.Height &&
                                     content.Controls.OfType<Button>().All(b=>content.ClientRectangle.Contains(b.Bounds));
                                 using(var shot=new System.Drawing.Bitmap(dialog.Width,dialog.Height)){
                                     dialog.DrawToBitmap(shot, new System.Drawing.Rectangle(0,0,dialog.Width,dialog.Height));
@@ -338,6 +392,7 @@ namespace Furrow.SiloDev
                                 await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",form.json.Serialize(new{type=kind,x=xy[0],y=xy[1],button="left",clickCount=1}));
                             await Until(()=>inspected,"Furrow settings opens from a browser click");
                         }
+                        Check(aboutReady,"Nimloft publisher, website and donation links in About");
                         Check(settingsReady,"unselected release notes and high contrast update button");
                         Check(darkScroll,"release notes use a dark scrollbar track");
                         Check(frameReady && form.caption.Top==0,"maximized caption stays flush during settings and after close");
@@ -436,17 +491,16 @@ namespace Furrow.SiloDev
                           const request='/api/v2/catalog/test?poster_width=70&backdrop_width=720&logo_width=1&photo_width=64&still_width=70&image_size=small';
                           const full=new URL((await fetch(new Request(request))).url);
                           const signed=new URL((await fetch(request+'&sig=untouched')).url);
-                          window.artworkOk=['poster','backdrop','logo','photo','still'].every(k=>full.searchParams.get(k+'_width')==='7680') &&
-                            full.searchParams.get('image_size')==='original' && signed.searchParams.get('poster_width')==='70';
+                          window.artworkOk=full.pathname+full.search===request && signed.pathname+signed.search===request+'&sig=untouched';
                         })()");
                         await WaitFor(core,"window.artworkOk");
-                        Check(await core.ExecuteScriptAsync("window.artworkOk")=="true","maximum Silo image widths and unchanged signed requests");
-                        const string quality=@"document.querySelector('#full').src.endsWith('/high') &&
+                        Check(await core.ExecuteScriptAsync("window.artworkOk")=="true","preserve Silo artwork dimensions, quality and signed requests");
+                        const string quality=@"document.querySelector('#full').src.endsWith('/high?w=80&quality=40') &&
                             document.querySelector('#signed').src.endsWith('?w=80&sig=keep') &&
                             document.querySelector('#missing').src.endsWith('fallback?w=80') &&
                             [...document.querySelectorAll('main section img')].every(img=>img.naturalWidth===30)";
                         await WaitFor(core,quality);
-                        Check(await core.ExecuteScriptAsync(quality)=="true","original artwork, signed URL preservation and unavailable source recovery");
+                        Check(await core.ExecuteScriptAsync(quality)=="true","keep native artwork URLs, including size, quality and signature");
                         await core.ExecuteScriptAsync(@"(()=>{
                             const row=document.createElement('div');row.className='media-card-longpress';row.id='stills';
                             for(const width of [1600,320]){
@@ -454,16 +508,21 @@ namespace Furrow.SiloDev
                                 img.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns=""http://www.w3.org/2000/svg"" width=""'+width+'"" height=""'+width*9/16+'""/>');
                                 row.append(img);
                             }
+                            const responsive=new Image(320,180);
+                            responsive.sizes='314px';
+                            responsive.srcset='/api/v2/artwork/small?w=320 320w, /api/v2/artwork/medium?w=640 640w';
+                            row.append(responsive);
                             document.querySelector('main').append(row);
                         })()");
-                        await WaitFor(core,"document.querySelector('#stills img[data-fr-still]')");
+                        await WaitFor(core,"[...document.querySelectorAll('#stills img')].length===3 && [...document.querySelectorAll('#stills img')].every(i=>i.naturalWidth>0)");
                         Check(await core.ExecuteScriptAsync(@"(()=>{
-                            const row=document.querySelector('#stills'),[large,small]=row.children;
-                            const smooth=getComputedStyle(large).filter.startsWith('blur(') && getComputedStyle(small).filter==='none';
+                            const row=document.querySelector('#stills'),[large,small,responsive]=row.children;
+                            const native=responsive.sizes==='314px' && responsive.srcset.includes('medium?w=640 640w') &&
+                              [...row.children].every(img=>getComputedStyle(img).filter==='none');
                             large.style.filter='blur(12px)';
                             const protectedArt=getComputedStyle(large).filter==='blur(12px)';
-                            row.remove();return smooth && protectedArt;
-                        })()")=="true","soften reduced landscape artwork only and preserve spoiler blur");
+                            row.remove();return native && protectedArt;
+                        })()")=="true","native responsive card sizes and filtering preserve spoiler blur");
                         Check(await core.ExecuteScriptAsync(@"(()=>{
                           const get=s=>document.querySelector(s);
                           const commands=[...get('.fr-pagebar').querySelectorAll('button:not(.fr-wordmark)')];
@@ -796,9 +855,30 @@ namespace Furrow.SiloDev
                         var plan=await form.Request("smart",new {item="episode:1"});
                         if(!plan.episodes.SequenceEqual(new[]{"episode:1","episode:2","episode:3"}))throw new Exception("first three episodes");
                         smartFixture=true;
+                        form.restrictedNetwork=()=>true;
+                        await form.RefreshDownloads();
+                        Check(!form.Records().Any() && form.transferStatus.Text==MeteredNotice,"metered protection blocks automatic downloads");
+                        NetworkRestricted();
+                        // Keep the first file pending while Windows changes its network cost.
+                        await core.ExecuteScriptAsync(@"window.realRead=frOffline.read;frOffline.read=t=>{
+                            const reply=realRead(t);if(reply?.block)window.holdBlock=true;
+                            return window.holdBlock?false:reply;
+                        }");
+                        form.restrictedNetwork=()=>form.transfer!=null;
+                        form.Work(form.RefreshDownloads);
+                        await Until(()=>!form.working && form.transferStatus.Text==MeteredNotice,"network change interrupts an active Smart refresh");
+                        await core.ExecuteScriptAsync("frOffline.read=window.realRead");
+                        Check(!form.ReadSmart().paused && form.Records().Any(d=>!d.ready),"metered pause retains the partial download for retry");
+                        form.restrictedNetwork=()=>true;
+                        form.shelfSettings.PerformClick();
+                        Shelf(form,"Metered networks");
+                        Check(form.ReadSmart().allowMetered,"metered preference saved");
+                        form.shelfSettings.PerformClick();
                         await form.RefreshDownloads();
                         var initial=form.Records().ToArray();
                         if(initial.Length!=3 || initial.Any(x=>!x.ready || x.smart!="series:sample"))throw new Exception("smart transfers");
+                        Check(true,"explicit metered opt-in allows Smart Downloads");
+                        form.restrictedNetwork=()=>false;
                         var watchedFile=form.MediaFile(initial.Single(x=>x.item=="episode:1"));
                         watchedFirst=true;
                         plan=await form.Request("smart",new {item="episode:1"});
@@ -819,15 +899,37 @@ namespace Furrow.SiloDev
                         if(!registered || !completed || !saved.ready || !File.Exists(form.MediaFile(saved)))throw new Exception("offline file");
                         var path=form.MediaFile(saved);
                         var original=File.ReadAllBytes(path);
+                        File.WriteAllBytes(path,new byte[original.Length]);
+                        Shelf(form,"Travel mode");
+                        await Until(()=>!form.working && form.travelResults.ContainsKey(saved.id),"travel check completed for invalid media");
+                        Check(form.travelResults[saved.id]=="Cannot play locally","travel check rejects unsupported media of the expected size");
+                        File.WriteAllBytes(path,original);
                         File.Move(path,path+".part");
+                        Check(form.TravelProblem(saved)=="File missing","travel check detects missing media");
                         File.WriteAllBytes(path+".part",original.Take(16).ToArray());
                         saved.ready=false;saved.validator="\"fixture\"";
-                        form.SaveRecord(saved);form.RenderLibrary();Shelf(form,"Resume download");
+                        form.SaveRecord(saved);form.RenderLibrary();
+                        await WaitFor(core,"document.querySelector('.fr-media progress')?.value>0");
+                        Check(await core.ExecuteScriptAsync("document.querySelector('.fr-media progress')?.getAttribute('aria-label')==='Downloaded' && document.querySelector('.fr-media progress').value>0")=="true","partial downloads show received bytes");
+                        Shelf(form,"Resume download");
                         await Until(()=>!form.working && form.Records().Single().ready,"resume partial download button");
                         form.transfer=null;
                         if(!File.ReadAllBytes(path).SequenceEqual(original))throw new Exception("resumed file mismatch");
+                        Check(TransferProgress(6*1048576,4*1048576,10*1048576,2).Contains("4s left") &&
+                            TransferProgress(6*1048576,4*1048576,10*1048576,2).Contains("MiB/s") &&
+                            !TransferProgress(1024,0,0,1).Contains("left"),"resumed speed, ETA and unknown download size");
+                        // Keep the completed record alongside its original bytes while testing other media.
+                        var completedRecord=form.Records().Single();
                         form.RenderLibrary();Shelf(form,"Play");
                         await Until(()=>form.localView!=null && form.Records().Single().duration>0,"offline HTML media loaded");
+                        form.Shortcut(Keys.F11);
+                        Check(form.transport.Visible && form.playFull.Visible,"fullscreen transport for local playback");
+                        form.showExitUntil=DateTime.MinValue;
+                        form.RefreshTransport(form.fullscreenPointer=new System.Drawing.Point(12,200));
+                        Check(!form.transport.Visible,"fullscreen controls hide when idle");
+                        form.RefreshTransport(new System.Drawing.Point(13,200));
+                        Check(form.transport.Visible,"pointer motion restores playback controls");
+                        form.Shortcut(Keys.F11);
                         Check(form.TaskbarMessage(Message.Create(form.Handle,0x111,new IntPtr((0x1800<<16)|3201),IntPtr.Zero)),"taskbar controls");
                         await form.localView.ExecuteScriptAsync("v.pause();v.currentTime=12");
                         await Task.Delay(500);
@@ -853,12 +955,28 @@ namespace Furrow.SiloDev
                         })()");
                         await WaitFor(core,"!!window.testWebM");
                         File.WriteAllBytes(path,Convert.FromBase64String(form.json.Deserialize<string>(await core.ExecuteScriptAsync("window.testWebM"))));
-                        var clip=form.Records().Single();clip.seconds=clip.duration=0;form.SaveRecord(clip);form.RenderLibrary();Shelf(form,"Play");
+                        var clip=form.Records().Single();clip.seconds=clip.duration=0;form.SaveRecord(clip);form.RenderLibrary();
+                        Check(form.TravelProblem(clip)=="File size changed","travel check detects truncated downloads");
+                        clip.size=new FileInfo(path).Length;form.SaveRecord(clip);
+                        Shelf(form,"Travel mode");
+                        await Until(()=>!form.working && form.travelResults.ContainsKey(clip.id),"travel check completed");
+                        Check(form.travelResults[clip.id]=="Video ready" && form.Records().Single().seconds==0,"travel check decodes video without changing progress");
+                        clip.item="episode:9";form.SaveRecord(clip);form.RenderLibrary();
+                        Shelf(form,"Play");
                         await Until(()=>form.localView!=null&&form.localView.CoreWebView2!=null,"local video document");
                         await WaitFor(form.localView.CoreWebView2,"document.querySelector('video')?.videoWidth===128");
                         Check(true,"WebView2 decodes a downloaded VP8 video");
-                        form.CloseLocal(false);
+                        form.Shortcut(Keys.Control|Keys.Shift|Keys.I);
+                        await Until(()=>form.stats.Visible && form.stats.Text.Contains("128 × 72") && form.stats.Text.Contains("buffered"),"live playback statistics for local video");
+                        form.ToggleStats();
+                        Check(form.Shortcut(Keys.Control|Keys.M) && form.TopMost && !form.caption.Visible &&
+                            form.localView.Bounds==form.ClientRectangle,"offline mini player fills the window");
+                        form.StartEpisodes(1,false);
+                        await form.localView.ExecuteScriptAsync("v.muted=true;v.play()");
+                        await Until(()=>form.localView==null && !form.sleepTimer.Enabled && !form.working,"offline episode ends the sleep timer");
+                        Check(!form.TopMost && !form.mini,"offline player restores window on exit");
                         File.WriteAllBytes(path,original);
+                        form.SaveRecord(completedRecord);
                         form.shelfBack.PerformClick();
                         Check(form.downloadPanel==null,"shelf Back");
                         if(Directory.Exists(Path.Combine(Application.StartupPath,"Native")))throw new Exception("Unexpected companion");
@@ -890,6 +1008,11 @@ namespace Furrow.SiloDev
                         if(await core.ExecuteScriptAsync("JSON.parse(sessionStorage.getItem('furrow.tuned.v1')).index")!="1")throw new Exception("channel selection");
                         Console.WriteLine("PASS channel offset and surfing");
                         await MomentsPlayback(form);
+                        await core.ExecuteScriptAsync("history.pushState({},null,'/watch/episode:11')");
+                        await Until(()=>form.watchPage!=null,"episode sleep fixture");
+                        form.StartEpisodes(1,false);
+                        await core.ExecuteScriptAsync("history.pushState({},null,'/watch/episode:12')");
+                        await Until(()=>!form.sleepTimer.Enabled && form.watchPage==null,"episode timer stops Next Up");
                         listener.Stop();
                         try { await serving; } catch (Exception) { if (listener.Server.IsBound) throw; }
                         Menu(form,"Change server");

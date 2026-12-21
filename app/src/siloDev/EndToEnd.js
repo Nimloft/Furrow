@@ -10,7 +10,10 @@
   const dialog = get('.fr-editor');
   const main = get('main');
   const nav = n => click('.fr-nav>button:nth-of-type('+n+')');
-  const plan = name => { click('.fr-plan-open'); click('.fr-plan-'+name); };
+  function fits(name){
+    require(dialog.scrollWidth<=dialog.clientWidth+1,'Horizontal overflow in '+name);
+  }
+  const plan = name => { click('.fr-plan-open');fits('Plan');click('.fr-plan-'+name);fits(name); };
   const close = () => {
     click('.fr-editor .fr-line button');
     require(!dialog.open, 'Dialog did not close');

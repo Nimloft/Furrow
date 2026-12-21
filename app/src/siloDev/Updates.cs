@@ -71,34 +71,53 @@ namespace Furrow.SiloDev
                 .Select(line=>"•  "+line.Substring(2).Trim()));
         }
 
-        void ShowFurrowSettings(){
+        LinkLabel AboutLine(string version){
+            const string publisher="Nimloft",donate="Donate";
+            var prefix=AppName+" "+version+"   ·   Windows x64   ·   Published by ";
+            var text=prefix+publisher+"   ·   "+donate;
+            var link=new LinkLabel{Text=text,Left=26,Top=52,AutoSize=true,TabStop=true,
+                LinkColor=RGB(Palette.AccentText),ActiveLinkColor=RGB(Palette.Text)};
+            link.Links.Clear();
+            link.Links.Add(prefix.Length,publisher.Length,"https://nimloft.com/");
+            link.Links.Add(text.Length-donate.Length,donate.Length,"https://ko-fi.com/nimloft");
+            link.LinkClicked+=(sender,e)=>{
+                var url=(string)e.Link.LinkData;
+                try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+                catch(System.ComponentModel.Win32Exception){DesktopPrompt(link.FindForm(),"Open this address in your browser:\r\n"+url,AppName);}
+            };
+            return link;
+        }
+
+        void ShowFurrowSettings(){OpenSettings("About");}
+        void OpenSettings(string page){
+            if(mini)ExitMini();
             string version=BuildVersion.ToString(3);
             using(var heading=new Font("Segoe UI",13,FontStyle.Bold))
             using(var dialog=new Form{Text="Furrow settings",Icon=Icon,StartPosition=FormStartPosition.CenterParent,
-                ClientSize=new Size(580,574),Font=Font,BackColor=RGB(Palette.Panel),ForeColor=RGB(Palette.Text),
+                ClientSize=new Size(754,574),Font=Font,BackColor=RGB(Palette.Panel),ForeColor=RGB(Palette.Text),
                 FormBorderStyle=FormBorderStyle.None,ShowInTaskbar=false}){
-                var content=DialogContent(dialog);
-                var status=new Label{Left=26,Top=148,Width=524,Height=52,ForeColor=RGB(Palette.Muted)};
+                var host=DialogContent(dialog);
+                var content=new Panel{Name="About",Bounds=new Rectangle(174,0,580,540)};
+                host.Controls.Add(content);
+                var status=new Label{Left=26,Top=122,Width=524,Height=52,ForeColor=RGB(Palette.Muted)};
                 var action=ShelfButton("Check for updates",delegate{
                     if(pendingVersion!=null){dialog.Close();InstallUpdate();}
                     else CheckUpdates(false);
                 },true);
-                action.Location=new Point(26,204);
+                action.Location=new Point(26,178);
                 var close=ShelfButton("Close",dialog.Close);
                 close.AutoSize=false;
                 close.Bounds=new Rectangle(412,478,140,38);
-                dialog.CancelButton=close;
                 var notes=new TextBox{Text=ReleaseHighlights(),ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,TabStop=false,
                     BorderStyle=BorderStyle.None,BackColor=dialog.BackColor,ForeColor=dialog.ForeColor,
-                    AccessibleName="Release notes",Left=28,Top=304,Width=524,Height=156};
-                DarkScroll(notes);
+                    AccessibleName="Release notes",Left=28,Top=278,Width=524,Height=182};
+                ThemeScroll(notes);
                 content.Controls.AddRange(new Control[]{
                     new Label{Text="About",Font=heading,Left=26,Top=20,AutoSize=true},
-                    new Label{Text=AppName+" "+version+"   ·   Windows x64\r\nFree, open-source desktop client for Silo.",
-                        Left=26,Top=52,Width=528,Height=52},
-                    new Label{Text="Updater",Font=heading,Left=26,Top=112,AutoSize=true},
+                    AboutLine(version),
+                    new Label{Text="Updater",Font=heading,Left=26,Top=86,AutoSize=true},
                     status,action,
-                    new Label{Text="What’s new in "+version,Font=heading,Left=26,Top=262,AutoSize=true},
+                    new Label{Text="What’s new in "+version,Font=heading,Left=26,Top=236,AutoSize=true},
                     notes,close
                 });
                 Action refresh=delegate{
@@ -110,7 +129,8 @@ namespace Furrow.SiloDev
 #endif
                 };
                 refresh();
-                dialog.ActiveControl=checking?close:action;
+                BuildPages(dialog,host,content,page);
+                if(page=="About")dialog.ActiveControl=checking?close:action;
                 UpdateChanged+=refresh;
                 try{dialog.ShowDialog(this);}
                 finally{UpdateChanged-=refresh;}
@@ -185,6 +205,7 @@ namespace Furrow.SiloDev
                     if(IsDisposed)return;
                     updateFile=path;updateDigest=hash;pendingVersion=version;
                     SetUpdateStatus("Furrow "+version+" is verified and ready to install.");
+                    Alert("Furrow "+version+" is ready to install.");
                     if(updateButton==null){
                         updateButton=ShelfButton("",InstallUpdate,true);
                         updateButton.Anchor=AnchorStyles.Right|AnchorStyles.Top;
@@ -218,7 +239,7 @@ namespace Furrow.SiloDev
 #endif
         void InstallUpdate(){
             if(working || localView!=null || watchPage!=null){
-                DesktopPrompt(this,"Finish playback and pause any downloads first, then install from F2.",AppName);return;
+                DesktopPrompt(this,"Finish playback and pause any downloads first, then install from F2 → About.",AppName);return;
             }
             try{
                 // Hold the verified file read-only through process creation.

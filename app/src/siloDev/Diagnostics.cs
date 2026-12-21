@@ -8,8 +8,8 @@ using System.Windows.Forms;
 
 namespace Furrow.SiloDev
 {
-    // A small rotating log under the profile, crash handlers, F2 → Integration
-    // health and F2 → Copy diagnostics. Signed URLs and tokens are redacted
+    // A small rotating log under the profile, crash handlers, Shift+F2 → Integration
+    // health and Shift+F2 → Troubleshooting → Copy diagnostics. Signed URLs and tokens are redacted
     // before anything is written.
     internal sealed partial class Furrow
     {
@@ -54,7 +54,7 @@ namespace Furrow.SiloDev
             Application.ThreadException+=(s,e)=>{
                 Log("Unhandled UI error: "+e.Exception);
                 MessageBox.Show("Furrow hit an unexpected error and saved the details to its log.\n\n"+
-                    "If it keeps happening, open F2 → Copy diagnostics and paste the result into an issue.\n\n"+Redact(e.Exception.Message),
+                    "If it keeps happening, open Shift+F2 → Troubleshooting → Copy diagnostics and paste the result into an issue.\n\n"+Redact(e.Exception.Message),
                     AppName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
             };
             AppDomain.CurrentDomain.UnhandledException+=(s,e)=>Log("Fatal error"+(e.IsTerminating?" (closing)":"")+": "+e.ExceptionObject);
@@ -131,7 +131,7 @@ namespace Furrow.SiloDev
             list.SizeChanged+=delegate{
                 list.Columns[3].Width=Math.Max(180,list.ClientSize.Width-list.Columns[0].Width-list.Columns[1].Width-list.Columns[2].Width);
             };
-            DarkScroll(list);
+            ThemeScroll(list);
             list.OwnerDraw=true;
             list.DrawColumnHeader+=(s,e)=>{
                 using(var brush=new System.Drawing.SolidBrush(RGB(Palette.Raised)))e.Graphics.FillRectangle(brush,e.Bounds);
@@ -142,7 +142,7 @@ namespace Furrow.SiloDev
             list.DrawSubItem+=(s,e)=>e.DrawDefault=true;
             foreach(var h in states.OrderBy(h=>h.found==false&&!h.optional?0:1).ThenBy(h=>h.name)){
                 var row=new ListViewItem(new[]{h.name,h.feature,Status(h),Seen(h.lastSeen)});
-                if(h.found==false && !h.optional)row.ForeColor=System.Drawing.Color.FromArgb(255,150,130);
+                if(h.found==false && !h.optional)row.ForeColor=Palette.Name=="Light"?System.Drawing.Color.Firebrick:System.Drawing.Color.FromArgb(255,150,130);
                 list.Items.Add(row);
             }
             var close=ShelfButton("Close",dialog.Close);

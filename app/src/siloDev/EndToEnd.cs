@@ -12,6 +12,7 @@ namespace Furrow.SiloDev
     internal sealed partial class Furrow
     {
         ContextMenuStrip testMenu;
+        string lastAlert;
         readonly Queue<bool> testAnswers=new Queue<bool>();
 
 
@@ -53,11 +54,28 @@ namespace Furrow.SiloDev
                 }
             }
 
+            // Flat checkboxes may skip background painting. Simulate a reused drawing buffer.
+            sealed class RepaintProbe:Control {
+                public bool Clean(ToggleSwitch toggle){
+                    using(var bitmap=new Bitmap(toggle.Width,toggle.Height))
+                    using(var graphics=Graphics.FromImage(bitmap))
+                    using(var args=new PaintEventArgs(graphics,toggle.ClientRectangle)){
+                        graphics.Clear(Color.Magenta);
+                        InvokePaint(toggle,args);
+                        return bitmap.GetPixel(2,2).ToArgb()==toggle.Parent.BackColor.ToArgb();
+                    }
+                }
+            }
+
             static void SetupControls(Furrow f)
             {
                 Directory.CreateDirectory(reportDir);
                 f.WindowState=FormWindowState.Normal;
                 f.ClientSize=new Size(1240,720);
+                using(var probe=new RepaintProbe())
+                using(var box=new ToggleSwitch(f.Palette){Parent=f.setup,Width=500,Height=34,Text="Show Windows notifications"}){
+                    Check(probe.Clean(box),"switch clears a reused buffer without a separate background pass");
+                }
                 CapturePanel(f.setup,"setup-Noir");
                 f.splash.Start(true);
                 CapturePanel(f.splash,"splash-Noir");
@@ -65,6 +83,10 @@ namespace Furrow.SiloDev
                 f.splash.Dismiss();
                 Menu(f,"On-screen keyboard");
                 if(f.keyboard==null)throw new Exception("keyboard not opened");
+                f.ClientSize=new Size(620,400);
+                Check(f.connect.Bottom+f.setup.Top<=f.keyboard.Top && f.address.Bottom<f.status.Top && f.status.Bottom<f.connect.Top,"keyboard leaves setup input, status and actions visible after resize");
+                CapturePanel(f.setup,"SetupSmall");CapturePanel(f.keyboard,"KeyboardSmall");
+                f.ClientSize=new Size(1240,720);
                 f.address.Clear();
                 Action<int> key=i=>((Button)f.keyboard.Controls[i]).PerformClick();
                 foreach(int mode in new[]{0,1,2}){
@@ -87,11 +109,41 @@ namespace Furrow.SiloDev
                 await Task.Delay(40);
             }
 
+            static async Task TestShortcuts(Furrow f){
+                Check(!ValidBinding(Keys.F2) && !ValidBinding(Keys.Control|Keys.Q) && ValidBinding(Keys.F8),"shortcut validation");
+                bool conflict=false;
+                using(var inspect=new Timer{Interval=140}){
+                    inspect.Tick+=delegate{
+                        var dialog=f.OwnedForms.FirstOrDefault(x=>x.Text=="Keyboard shortcuts");
+                        if(dialog==null)return;
+                        inspect.Stop();
+                        try{
+                            CapturePanel(dialog,"KeyboardShortcuts");
+                            var action=Buttons(dialog).Single(b=>b.AccessibleName=="Mini player shortcut");
+                            action.PerformClick();
+                            SendMessage(action.Handle,0x100,(IntPtr)Keys.F6,IntPtr.Zero);
+                            conflict=action.Text.StartsWith("Press");
+                            SendMessage(action.Handle,0x100,(IntPtr)Keys.F8,IntPtr.Zero);
+                            Buttons(dialog).Single(b=>b.Text=="Save").PerformClick();
+                        }finally{if(!dialog.IsDisposed)dialog.Close();}
+                    };
+                    inspect.Start();f.EditShortcuts();
+                }
+                f.desktopPrefs=new DesktopPreferences();f.ReadDesktopPreferences();
+                Check(conflict && !f.InputShortcut(Keys.Control|Keys.M) && f.InputShortcut(Keys.F8) && f.mini,"shortcut editor rejects conflicts and persists replacement");
+                f.ExitMini();f.desktopPrefs.keys=null;f.SaveDesktopPreferences();f.UpdateKeyHints();
+                await Choose(f,"Desktop preferences","Mini player on app switch");
+                f.ReadDesktopPreferences();
+                Check(f.desktopPrefs.autoMini,"automatic mini preference persists");
+                await Choose(f,"Desktop preferences","Mini player on app switch");
+            }
+
             static async Task Settings(Furrow f)
             {
+                await DesktopTests(f);
                 f.testMenu=null;
-                f.Shortcut(Keys.F2);
-                await Until(()=>f.testMenu!=null && f.testMenu.Visible,"F2 opens tools");
+                f.Shortcut(Keys.Shift|Keys.F2);
+                await Until(()=>f.testMenu!=null && f.testMenu.Visible,"Shift+F2 opens tools");
                 f.testMenu.Close();
                 await Choose(f,"Sleep timer","Stop and close Furrow","30 minutes");
                 Check(f.sleepTimer.Enabled&&f.closeAfterSleep,"arm sleep and close");
@@ -151,6 +203,192 @@ namespace Furrow.SiloDev
                     return buffer.ToArray();
                 }
             }
+            static void CheckRows(Control container){
+                var rows=container.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+                for(int i=0;i<rows.Length;i++){
+                    var row=rows[i];
+                    if(row.Left<0 || row.Right>container.ClientSize.Width ||
+                        rows.Take(i).Any(other=>other.Bounds.IntersectsWith(row.Bounds)))
+                        throw new Exception("Overlapping or clipped row: "+row.Text);
+                    var toggle=row as ToggleSwitch;
+                    if(toggle!=null && TextRenderer.MeasureText(toggle.Text,toggle.Font).Width>toggle.Width-58)
+                        throw new Exception("Clipped switch: "+toggle.Text);
+                    if(row is Panel)CheckRows(row);
+                }
+            }
+
+            static void AuditPages(Furrow f){
+                var prefs=f.desktopPrefs;
+                foreach(string theme in new[]{"Noir","Slate","Light","Windows"})
+                foreach(bool compact in new[]{false,true}){
+                    prefs.theme=theme;prefs.compact=compact;prefs.accent="Lilac";
+                    f.SelectTheme();f.ApplyChrome();
+                    string label=theme+(compact?"Compact":"Comfortable");
+                    Exception failure=null;
+                    using(var timer=new Timer{Interval=45}){
+                        timer.Tick+=delegate{
+                            var dialog=f.OwnedForms.FirstOrDefault(w=>w.Text=="Furrow settings");
+                            if(dialog==null)return;
+                            timer.Stop();
+                            try{
+                                var search=(TextBox)dialog.Controls.Find("SearchSettings",true).Single();
+                                var body=(BufferedFlow)dialog.Controls.Find("Preferences",true).Single();
+                                var nav=search.Parent;
+                                if(f.miniBar.BackColor!=RGB(f.Palette.Panel))throw new Exception("Stale mini theme");
+                                CheckRows(nav);
+                                foreach(Button page in nav.Controls.OfType<Button>()){
+                                    page.PerformClick();
+                                    var active=page.Text=="About"?dialog.Controls.Find("About",true).Single():body;
+                                    active.Refresh();CheckRows(active);
+                                    using(var probe=new RepaintProbe())
+                                        foreach(var box in active.Controls.OfType<ToggleSwitch>())
+                                            if(!probe.Clean(box))throw new Exception("Dirty switch "+box.Text);
+                                    CapturePanel(dialog,label+page.Text);
+                                }
+                                search.Text="a";CheckRows(body);
+                                body.AutoScrollPosition=new Point(0,800);
+                                search.Text="notifications";CheckRows(body);
+                                if(body.AutoScrollPosition.Y!=0 || body.Controls.OfType<ToggleSwitch>().Count()!=1)
+                                    throw new Exception("Stale settings search");
+                                search.Clear();
+                            }catch(Exception ex){failure=ex;}
+                            finally{dialog.Close();}
+                        };
+                        timer.Start();f.OpenSettings("Playback");
+                    }
+                    Check(failure==null,"seven settings layouts and search "+label+" "+failure);
+                }
+                prefs.theme="Noir";prefs.accent=null;prefs.compact=false;
+                f.SelectTheme();f.ApplyChrome();
+            }
+            static async Task DesktopTests(Furrow f){
+                var p=f.desktopPrefs;
+                var root=f.server;
+                var alternate=new Uri(root,"/other/");
+                f.RememberServer(alternate);f.RememberServer(root);
+                Check(p.servers.Count==2 && p.servers[0]==root.AbsoluteUri,"recent servers deduplicate and retain base paths");
+                p.restorePage=true;p.page=root.AbsoluteUri+"watch/movie:1?token=private";
+                Check(f.RestoredPage(root)==root.AbsoluteUri+"item/movie:1" && f.RestoredPage(alternate)==alternate.AbsoluteUri,"restore title without query or cross-server navigation");
+                p.resumeVideo=true;
+                Check(f.RestoredPage(root)==root.AbsoluteUri+"watch/movie:1" && f.SafePage(root,p.page+"&party=1")==null &&
+                    f.SafePage(root,"https://other.example/item/movie:1")==null,"restore playback opt-in and exclude parties and foreign origins");
+                p.resumeVideo=p.restorePage=false;p.page=null;
+                p.tray=true;f.ConfigureTray();f.MinimiseToTray();
+                Check(!f.Visible && f.trayIcon.Visible && f.WebAvailable,"tray hides window and retains server context");
+                f.ReturnFromTray();p.tray=false;f.ConfigureTray();
+                Check(f.Visible && !f.trayIcon.Visible,"restore window from tray");
+                p.globalKeys=true;
+                bool registeredKeys=f.ApplyMediaKeys();
+                Check(registeredKeys==f.keysRegistered && registeredKeys==p.globalKeys,"global shortcuts register together or report a conflict");
+                Console.WriteLine("Global keys available: "+registeredKeys);
+                f.ReleaseMediaKeys();p.globalKeys=false;
+                Check(!f.keysRegistered,"release global shortcuts");
+                var previousWindow=f.Bounds;
+                f.SaveSession();
+                Check(p.window.Length==5 && p.window[2]>0 && p.window[3]>0,"window placement saved with session");
+                if(f.WindowState==FormWindowState.Normal)Check(previousWindow.X==p.window[0],"normal window coordinates saved");
+                f.lastAlert=null;f.Alert("disabled");
+                Check(f.lastAlert==null,"alerts default off");
+                p.alerts=true;f.ConfigureTray();f.sleepAlerted=false;f.SleepAlert();
+                Check(f.trayIcon.Visible && f.lastAlert!=null && f.lastAlert.Contains("soon"),"sleep notification reaches the Windows notification handler");
+                p.alerts=false;f.ConfigureTray();
+                Check(SnapLocation(new Rectangle(16,380,400,300),new Rectangle(0,0,1200,700))==new Point(0,400),"mini window snaps near a corner");
+                p.theme="Light";p.accent="Blue";f.SelectTheme();f.ApplyChrome();await f.UpdateAppearance();
+                Check(f.Palette.Name=="Light" && f.BackColor==RGB(Day.Base) &&
+                    await f.web.ExecuteScriptAsync("getComputedStyle(document.documentElement).colorScheme")=="\"light\"","light theme reaches native and web surfaces");
+                p.compact=true;p.customAccent="#112244";p.accent="Custom";f.SelectTheme();await f.UpdateAppearance();
+                Check(f.Palette.Primary=="#112244" && f.Palette.Ink=="#ffffff" && AccentInk(RGB("#ffffcc"))=="#000000" &&
+                    await f.web.ExecuteScriptAsync("document.documentElement.dataset.frDensity==='compact'")=="true","custom accent contrast and compact web density");
+                p.customAccent="#FFFFFF";f.SelectTheme();
+                Check(f.Palette.AccentText==Day.Text,"white custom accent keeps light-theme links readable");
+                p.compact=false;p.customAccent=null;
+                p.theme="Windows";f.SelectTheme();
+                Check(f.Palette.Name=="Light" || f.Palette.Name=="Noir","Windows theme preference");
+                p.theme="Noir";p.accent=null;f.SelectTheme();f.ApplyChrome();await f.UpdateAppearance();
+                bool visited=false;
+                using(var inspect=new Timer{Interval=200}){
+                    inspect.Tick+=delegate{
+                        var dialog=f.OwnedForms.FirstOrDefault(w=>w.Text=="Furrow settings");
+                        if(dialog==null)return;
+                        inspect.Stop();
+                        try{
+                            CapturePanel(dialog,"PlaybackSettings");
+                            foreach(var name in new[]{"Desktop","Downloads","Shortcuts","Servers","About","Appearance"}){
+                                Buttons(dialog).Single(b=>b.Text==name && b.Parent.Dock==DockStyle.Left).PerformClick();
+                                var panel=dialog.Controls.Find(name=="About"?"About":"Preferences",true).Single();
+                                Check(panel.Visible && panel.Controls.Count>1,"settings page "+name);
+                                CapturePanel(dialog,name+"Settings");
+                                using(var probe=new RepaintProbe())
+                                    foreach(var box in panel.Controls.OfType<ToggleSwitch>())
+                                        Check(probe.Clean(box),"switch clears previous drawing on "+name+" "+box.Text);
+                            }
+                            CapturePanel(dialog,"AppearanceSettings");
+                            var search=(TextBox)dialog.Controls.Find("SearchSettings",true).Single();
+                            search.Text="autoplay";
+                            var results=dialog.Controls.Find("Preferences",true).Single();
+                            var toggle=results.Controls.OfType<ToggleSwitch>().Single();
+                            Check(toggle.Text.Contains("Autoplay"),"search across settings sections");
+                            toggle.Checked=true;Check(p.autoplay,"switch changes playback setting");toggle.Checked=false;
+                            search.Text="no such control";
+                            Check(results.Controls.Count==1 && results.Controls[0].Text.Contains("No settings"),"empty search feedback");
+                            search.Clear();
+                            using(var preview=new Timer{Interval=80}){
+                                preview.Tick+=delegate{
+                                    var picker=dialog.OwnedForms.FirstOrDefault(x=>x.Text=="Custom accent");
+                                    if(picker==null)return;
+                                    preview.Stop();
+                                    try{
+                                        var hex=(TextBox)picker.Controls.Find("Hex",true).Single();
+                                        hex.Text="bad";
+                                        Check(!Buttons(picker).Single(b=>b.Text=="Apply").Enabled,"reject incomplete accent");
+                                        hex.Text="#006699";
+                                        Check(Buttons(picker).Single(b=>b.Text=="Play").BackColor.ToArgb()==RGB(hex.Text).ToArgb(),"live accent preview");
+                                        CapturePanel(picker,"Accent");
+                                    }finally{picker.Close();}
+                                };
+                                preview.Start();
+                                Buttons(dialog).Single(b=>b.Text.StartsWith("Custom accent")).PerformClick();
+                            }
+                            Check(p.customAccent==null,"cancel leaves saved accent intact");
+                            visited=true;
+                        }finally{dialog.Close();}
+                    };
+                    inspect.Start();f.Shortcut(Keys.F2);
+                    await Until(()=>visited,"F2 opens native settings");
+                }
+                AuditPages(f);
+            }
+            static async Task QueueTests(Furrow f){
+                var p=f.desktopPrefs;
+                Check(InWindow(22,6,23) && InWindow(22,6,3) && !InWindow(22,6,6) && InWindow(0,0,15),"overnight download schedule and all-day window");
+                p.startHour=(DateTime.Now.Hour+3)%24;p.endHour=(p.startHour+1)%24;
+                f.testAnswers.Enqueue(true);Shelf(f,"Queue season");
+                await Until(()=>!f.working && f.ReadQueue().files.Count==4,"season stored in profile queue");
+                Shelf(f,"Move up");
+                Check(f.ReadQueue().files[0].item=="episode:2","reorder queued episodes");
+                Shelf(f,"Pause queue");
+                Check(f.ReadQueue().paused,"queue pause persists");
+                Shelf(f,"Resume queue");
+                for(int i=0;i<3;i++)Shelf(f,"Unqueue");
+                Check(!f.ReadQueue().paused && f.ReadQueue().files.Count==1,"remove queue entries");
+                f.RunDueQueue();
+                Check(!f.working && !f.Records().Any(),"scheduled transfer waits");
+                var core=f.web.CoreWebView2;
+                await core.ExecuteScriptAsync("window.savedStart=frOffline.start;frOffline.start=(op,args)=>op==='add'?null:savedStart.call(frOffline,op,args)");
+                p.startHour=p.endHour=0;
+                f.RunDueQueue();
+                await Until(()=>!f.working && f.ReadQueue().files.First().failures==1,"failed queue item scheduled for retry");
+                await core.ExecuteScriptAsync("frOffline.start=savedStart");
+                var plan=f.ReadQueue();
+                Check(plan.files[0].retry>DateTime.UtcNow.Ticks,"retry delay retained");
+                plan.files[0].retry=0;f.SaveQueue(plan);
+                p.limitKiB=512;
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                f.RunDueQueue();
+                await Until(()=>!f.working && f.ReadQueue().files.Count==0,"automatic retry completes queued download");
+                Check(clock.ElapsedMilliseconds>=850 && f.Records().Single().ready,"bandwidth cap paces real offline bytes");
+                p.limitKiB=0;await f.DeleteDownload(f.Records().Single());f.RenderLibrary();
+            }
             static async Task EpisodeButtons(Furrow f)
             {
                 var core=f.web.CoreWebView2;
@@ -171,9 +409,47 @@ namespace Furrow.SiloDev
                 f.testAnswers.Enqueue(true);
                 Shelf(f,"Download whole season");
                 await Until(()=>!f.working&&!f.Records().Any()&&f.transferStatus.Text.Contains("cancelled"),"cancel stops a season and removes only the incomplete transfer");
+                await QueueTests(f);
                 f.testAnswers.Enqueue(true);
                 Shelf(f,"Download whole season");
                 await Until(()=>!f.working && f.Records().Count(d=>d.ready)==4,"season download");
+                var first=f.Records().Single(d=>d.item=="episode:1");
+                Check(f.NextLocal(first)==null,"offline autoplay defaults off");
+                await Choose(f,"Desktop preferences","Autoplay downloaded episodes");
+                f.ReadDesktopPreferences();
+                Check(f.NextLocal(first).item=="episode:2" && f.NextLocal(f.Records().Single(d=>d.item=="episode:4"))==null,"autoplay selects only the contiguous saved episode");
+                Check(f.DiskUsage(f.Records()).Contains("Manual 1") && f.DiskUsage(f.Records()).Contains("Smart 0"),"saved storage breakdown");
+                await WaitFor(core,"document.querySelector('.fr-surface')?.innerText.includes('Storage on this PC')");
+                Check(await core.ExecuteScriptAsync("document.querySelector('.fr-surface').innerText.includes('Partial')")=="true","storage breakdown rendered inside Silo");
+                await WaitFor(core,"document.querySelectorAll('.fr-cover img').length===4");
+                Check(first.cover!=null && await core.ExecuteScriptAsync("document.querySelectorAll('.fr-cover img').length===4")=="true","season thumbnails cached and rendered");
+                using(var shot=File.Create(Path.Combine(reportDir,"DownloadManager.png")))
+                    await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,shot);
+                f.desktopPrefs.compact=true;await f.UpdateAppearance();
+                Check(await core.ExecuteScriptAsync("document.querySelector('.fr-cover')?.offsetWidth===42")=="true","compact layout reduces download artwork size");
+                var priorSize=f.ClientSize;
+                var priorState=f.WindowState;
+                f.WindowState=FormWindowState.Normal;f.ClientSize=new Size(620,400);
+                f.web.ZoomFactor=2;await Task.Delay(250);
+                Check(await core.ExecuteScriptAsync("(()=>{const d=document.querySelector('.fr-surface');return d.scrollWidth<=d.clientWidth+1&&d.getBoundingClientRect().right<=innerWidth})()")=="true","downloads fit narrow window at 200 percent");
+                using(var shot=File.Create(Path.Combine(reportDir,"NarrowDownloads.png")))
+                    await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,shot);
+                f.ClientSize=priorSize;f.WindowState=priorState;
+                f.desktopPrefs.compact=false;await f.UpdateAppearance();
+                f.PlayLocal(first);
+                await Until(()=>f.localView!=null && f.localView.CoreWebView2!=null,"offline autoplay player ready");
+                await WaitFor(f.localView.CoreWebView2,"v.readyState>=2");
+                f.StartEpisodes(2,false);
+                await f.localView.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                    f.json.Serialize(new {expression="v.currentTime=59.7;v.play()",userGesture=true}));
+                await Until(()=>f.localItem=="episode:2" && f.localView.CoreWebView2!=null,"offline next episode opens");
+                await WaitFor(f.localView.CoreWebView2,"v.currentTime>0 && !v.paused");
+                Check(await f.localView.ExecuteScriptAsync("v.currentTime>0 && !v.paused && !v.muted")=="true","offline autoplay starts media with audio");
+                await f.localView.ExecuteScriptAsync("v.currentTime=48");
+                await Until(()=>f.keepWatching.Visible,"offline countdown appears on final episode");
+                await f.localView.ExecuteScriptAsync("v.currentTime=59.8");
+                await Until(()=>f.localView==null && !f.working,"episode timer prevents offline autoplay");
+                await Choose(f,"Desktop preferences","Autoplay downloaded episodes");
                 for(int i=3;i>=0;i--){
                     f.testAnswers.Enqueue(true);
                     Shelf(f,"Remove");
@@ -248,12 +524,55 @@ namespace Furrow.SiloDev
                   for(const [pos,value] of [[20,1],[22,1],[32,1],[34,8]])view.setUint16(pos,value,true);
                   new Uint8Array(buffer,44).fill(128);
                   const v=document.createElement('video');document.body.prepend(v);
+                  v.onseeked=()=>{window.bookmarkSeek=v.currentTime;v.pause()};
                   v.muted=true;v.src=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));v.play();
                 })()");
-                for(int i=0;i<60&&await core.ExecuteScriptAsync("document.querySelector('video')?.currentTime>=8")!="true";i++)await Task.Delay(80);
-                Check(await core.ExecuteScriptAsync("(()=>{const v=document.querySelector('video');v.pause();return v.currentTime>=8&&v.currentTime<11})()")=="true","bookmark navigates and seeks HTML player");
+                await WaitFor(core,"window.bookmarkSeek!=null");
+                var clock=await core.ExecuteScriptAsync("(()=>{const v=document.querySelector('video');return [window.bookmarkSeek,v.currentTime,v.paused,v.readyState]})()");
+                Check(await core.ExecuteScriptAsync("window.bookmarkSeek>=8 && window.bookmarkSeek<11")=="true","bookmark navigates and seeks HTML player "+clock);
+                await core.ExecuteScriptAsync("document.querySelector('video').onseeked=null");
                 await Task.Delay(550);
                 Check(await core.ExecuteScriptAsync("!!document.querySelector('.fs-toast')")=="true","HTML pause overlay");
+                f.desktopPrefs.globalKeys=true;
+                if(f.ApplyMediaKeys()){
+                    SendMessage(f.Handle,0x312,new IntPtr(712),IntPtr.Zero);
+                    await WaitFor(core,"document.querySelector('video').currentTime>=18");
+                    Check(await core.ExecuteScriptAsync("document.querySelector('video').currentTime>=18")=="true","global forward command moves the playback clock");
+                    f.ReleaseMediaKeys();
+                }
+                f.desktopPrefs.globalKeys=false;
+                f.ToggleStats();
+                await Until(()=>f.stats.Visible && f.stats.Text.Contains("dropped"),"streaming playback statistics");
+                f.ToggleStats();
+                f.desktopPrefs.autoMini=true;
+                using(var other=new Form{Opacity=0,ShowInTaskbar=false}){
+                    other.Show();other.Activate();
+                    await f.MiniOnSwitch();
+                    Check(!f.mini,"paused video stays in the main window");
+                    await core.ExecuteScriptAsync("document.querySelector('video').play()");
+                    await WaitFor(core,"!document.querySelector('video').paused");
+                    await f.MiniOnSwitch();
+                    Check(f.automaticMini && f.TopMost,"app switch during playback opens automatic mini player");
+                    // The invisible test window may not take foreground focus from another app.
+                    f.OnActivated(EventArgs.Empty);
+                    Check(!f.mini && !f.TopMost,"activation restores automatic mini player");
+                }
+                f.desktopPrefs.autoMini=false;f.SaveDesktopPreferences();
+                f.StartEpisodes(1,true);
+                await core.ExecuteScriptAsync("document.querySelector('video').currentTime=46");
+                await Until(()=>f.keepWatching.Visible,"streaming countdown appears");
+                await core.ExecuteScriptAsync("document.querySelector('video').currentTime=12");
+                await Until(()=>!f.keepWatching.Visible,"seeking away hides countdown");
+                await core.ExecuteScriptAsync("document.querySelector('video').currentTime=47");
+                await Until(()=>f.keepWatching.Visible,"countdown returns near end");
+                f.keepWatching.PerformClick();
+                Check(!f.sleepTimer.Enabled && !f.keepWatching.Visible && !f.IsDisposed,"Keep watching cancels scheduled close");
+                f.StartEpisodes(2,false);
+                await core.ExecuteScriptAsync("(()=>{const v=document.querySelector('video');v.currentTime=59.8;v.play()})()");
+                await Until(()=>f.episodesLeft==1,"natural end counts one episode");
+                await Task.Delay(1100);
+                Check(f.episodesLeft==1,"ended video is counted only once");
+                f.CancelEpisodeSleep();
                 await core.ExecuteScriptAsync("frMoments.open('Previously On');document.querySelector('.fs-body button').click()");
                 await Task.Delay(550);
                 await MomentsRoute(f,"/watch/episode:1");

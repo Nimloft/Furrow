@@ -31,6 +31,29 @@
     row.playable!==false&&(!Array.isArray(row.files)||row.files.length>0);
   const safe=id=>typeof id==='string' && /^[A-Za-z0-9_:.-]{1,200}$/.test(id) && id!=='.' && id!=='..';
   function check(ok,reason){if(!ok)throw Error(reason)}
+  // Persist only a small re-encoded thumbnail, never a signed artwork URL.
+  async function thumbnail(detail){
+    const item=window.furrowCatalogue?.get(detail.series_id||detail.content_id);
+    const path=detail.series_poster_url||item?.poster_url||(!detail.series_id&&detail.poster_url);
+    if(!path)return null;
+    const image=new Image();
+    let timeout;
+    try{
+      const url=new URL(path,location.origin);
+      if(url.origin!==location.origin){
+        if(url.origin!=='https://image.tmdb.org')return null;
+        image.crossOrigin='anonymous';
+      }else if(!/\/api\/v\d+\/(images|artwork)\//.test(url.pathname))return null;
+      image.referrerPolicy='no-referrer';
+      image.src=url.href;
+      await Promise.race([image.decode(),new Promise((_,fail)=>timeout=setTimeout(fail,1500))]);
+      const canvas=document.createElement('canvas');
+      canvas.width=80;canvas.height=120;
+      canvas.getContext('2d').drawImage(image,0,0,80,120);
+      return canvas.toDataURL('image/jpeg',.76).split(',')[1];
+    }catch{return null}
+    finally{clearTimeout(timeout);image.removeAttribute('src')}
+  }
   async function run(op,args,signal){
     const owner=scope;
     check(session && owner===args.scope,'Select a signed-in Silo profile first.');
@@ -126,7 +149,11 @@
         const list=await data('catalog/series/'+encodeURIComponent(detail.series_id)+'/seasons/'+detail.season_number+'/episodes');
         const episodes=[...new Set(list.items.filter(available).map(row=>row.content_id))];
         check(!list.page?.has_more && episodes.includes(args.item) && episodes.every(safe),'Could not confirm the whole season.');
-        return {episodes};
+        const labels=episodes.map(id=>{
+          const row=list.items.find(x=>x.content_id===id);
+          return (detail.series_title||'Series')+' · S'+detail.season_number+' E'+row.episode_number+(row.title?' · '+row.title:'');
+        });
+        return {episodes,labels};
       }
       const file=String(detail.versions?.[0]?.file_id||'');
       check(/^[1-9]\d*$/.test(file),'Open a playable movie or a specific episode.');
@@ -142,7 +169,10 @@
       }
       check(String(row.media_file_id)===file,'Silo returned a different version.');
       const title=detail.series_title?detail.series_title+' · S'+detail.season_number+' E'+detail.episode_number+' · '+detail.title:detail.title;
-      return {...clean(row),createdHere,title,seconds:detail.user_data?.position_seconds||0};
+      const cover=await thumbnail(detail);
+      check(scope===owner,'Profile changed.');
+      return {...clean(row),createdHere,title,cover,seconds:detail.user_data?.position_seconds||0,
+        series:detail.series_id,season:detail.season_number,episode:detail.episode_number};
     }
     check(safe(args.id),'Invalid download.');
     const path='downloads/'+encodeURIComponent(args.id);
@@ -165,6 +195,7 @@
       }
       check((resume && r.headers.get('Content-Range')?.startsWith('bytes '+args.start+'-'))||r.status===200,'Unexpected file range.');
       check(!/html|json|mpegurl/i.test(r.headers.get('Content-Type')||''),'Silo did not return a media file.');
+      blockSize=args.limit>0?Math.min(BLOCK,Math.max(65536,args.limit*256)):BLOCK;
       tail=null;reader=r.body.getReader();
       const tag=r.headers.get('ETag');
       const size=Number(r.headers.get('Content-Length'))||0;
@@ -177,15 +208,16 @@
   // decodes and writes the previous one. No paths or arbitrary URLs are supplied by the page.
   // 4 MiB keeps round trips low and the base64 reply well under WebView2's script result limits.
   const BLOCK=4*1024*1024;
+  let blockSize=BLOCK;
   async function pull(ticket){
     busy=true;
     try{
       const parts=[];let bytes=0,done=false;
-      while(bytes<BLOCK){
+      while(bytes<blockSize){
         const block=tail?{value:tail}:await reader.read();
         if(ticket!==job)return;
         if(block.done){done=true;break}
-        const piece=block.value.subarray(0,BLOCK-bytes);
+        const piece=block.value.subarray(0,blockSize-bytes);
         tail=piece.length<block.value.length?block.value.subarray(piece.length):null;
         parts.push(piece);bytes+=piece.length;
       }

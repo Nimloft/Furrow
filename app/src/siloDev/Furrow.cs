@@ -249,7 +249,9 @@ namespace Furrow.SiloDev
             historyBack.Visible=false;
             historyBack.VisibleChanged+=delegate{caption.Invalidate();};
             Action maximize=()=>WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;
-            CaptionAction("Fullscreen (F11)","\uE740",()=>Shortcut(Keys.F11));
+            miniButton=CaptionAction("Mini player (Ctrl+M)","\uE8A7",ToggleMini);
+            miniButton.Visible=false;
+            fullButton=CaptionAction("Fullscreen (F11)","\uE740",()=>Shortcut(Keys.F11));
             CaptionAction("Minimize","\uE921",()=>WindowState=FormWindowState.Minimized);
             var zoom=CaptionAction("Maximize","\uE922",maximize);
             CaptionAction("Close","\uE8BB",Close);
@@ -263,7 +265,7 @@ namespace Furrow.SiloDev
                 int h=caption.Height;
                 int offset=historyBack.Visible?historyBack.Width:0;
                 TurnMark(e.Graphics,new Rectangle(offset+10,(h-24)/2,24,24),RGB(Palette.Primary));
-                Ink(e.Graphics,Text,new Rectangle(offset+40,0,Math.Max(1,caption.Width-240-offset),h),"Segoe UI",13,ForeColor,true);
+                Ink(e.Graphics,Text,new Rectangle(offset+40,0,Math.Max(1,caption.Width-240-offset-(miniButton.Visible?46:0)),h),"Segoe UI",13,ForeColor,true);
             };
             caption.MouseDown+=(s,e)=>{
                 if(e.Button!=MouseButtons.Left)return;
@@ -296,9 +298,15 @@ namespace Furrow.SiloDev
             try { ReadOptions(); }
             catch(IOException) { /* Settings can be retried during startup. */ }
             catch(UnauthorizedAccessException) { }
+            ReadDesktopPreferences();
+            SelectTheme();
             ApplyChrome();
             BuildCaption();
             BuildFullscreenExit();
+            UpdateKeyHints();
+            InstallMiniEvents();
+            BuildCountdown();
+            InstallWindowsDesktop();
             Shown+=delegate{splash.Start(reduceMotion);};
             connect.Click += delegate { LoadServer(); };
             Shown += Initialize;
@@ -331,6 +339,7 @@ namespace Furrow.SiloDev
                 if(splash.Visible)splash.BringToFront();
                 core.Settings.IsWebMessageEnabled = false;
                 core.Settings.AreHostObjectsAllowed = false;
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(CodecObserver);
                 core.ProcessFailed += (s, e) => {
                     Log("WebView2 " + e.ProcessFailedKind + ": " + e.Reason + ", exit " + e.ExitCode +
                         (string.IsNullOrEmpty(e.ProcessDescription) ? "" : ", " + e.ProcessDescription) +
@@ -348,31 +357,8 @@ namespace Furrow.SiloDev
                 };
                 await UpdateAppearance();
                 await InstallIntegration(core);
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(Resource("Streaming",false));
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(Resource("Offline",false));
-                await core.AddScriptToExecuteOnDocumentCreatedAsync(@"(()=>{
-                  if (window!==top) return;
-                  const request=window.fetch;
-                  window.fetch=function(input,init){
-                    const url=new URL(input instanceof Request?input.url:input, location.href);
-                    const detail=/\/api\/v2\/catalog\/items\/[^/]+$/.test(url.pathname);
-                    // Item details also support explicit widths when Silo omits them.
-                    // Match the upper limit in shared ArtworkWidths.MAX_PX.
-                    if(url.origin===location.origin && url.pathname.includes('/api/v2/') &&
-                       (init?.method||input.method||'GET').toUpperCase()==='GET' &&
-                       (detail||/(?:_width|image_size)=/.test(url.search)) &&
-                       !/\/(?:artwork|images|stream|downloads)\//.test(url.pathname) &&
-                       !/[?&](?:sig|signature|token|access_token|x-amz-signature)=/i.test(url.search)){
-                      let changed=false;
-                      for(const slot of ['poster','backdrop','still','photo','logo']){
-                        const key=slot+'_width';
-                        if(url.searchParams.has(key)||detail&&['backdrop','logo'].includes(slot)){url.searchParams.set(key,'7680');changed=true}
-                      }
-                      if(url.searchParams.has('image_size')){url.searchParams.set('image_size','original');changed=true}
-                      if(changed)input=input instanceof Request?new Request(url,input):url.href;
-                    }
-                    return request.call(this,input,init);
-                  }
-                })()");
                 core.NavigationStarting += (s, e) => {
                     Uri next;
                     if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out next) || !SameOrigin(server, next))
@@ -388,6 +374,7 @@ namespace Furrow.SiloDev
                         && System.Text.RegularExpressions.Regex.IsMatch(url.AbsolutePath,@"/api/v2/(?:.*/)?(?:logout|signout)/?$")){
                         if(working)PauseDownload();
                         CloseDownloads();
+                        desktopPrefs.page=null;SaveDesktopPreferences();
                         try{File.Delete(Path.Combine(home,"last-shelf.txt"));}catch(IOException){}catch(UnauthorizedAccessException){}
                     }
                 };
@@ -402,19 +389,24 @@ namespace Furrow.SiloDev
                         if(styleKey==null)ApplyOptions(false);
                         if(splash.Visible)RevealWhenReady(startupTicket);
                         LogMissingHooks();
-                        try { File.WriteAllText(ServerFile, server.AbsoluteUri); }
+                        try {
+                            if(server!=null && server.AbsoluteUri!=forgottenServer){
+                                File.WriteAllText(ServerFile,server.AbsoluteUri);
+                                RememberServer(server);
+                            }
+                        }
                         catch (IOException) { Text = AppName+" | Could not save server"; }
                         catch (UnauthorizedAccessException) { Text = AppName+" | Could not save server"; }
                     }
                 };
                 core.ContainsFullScreenElementChanged += delegate { SetFullscreen(core.ContainsFullScreenElement || fullscreen); };
-                web.KeyDown += (s, e) => { if (Shortcut(e.KeyData)) e.SuppressKeyPress = true; };
+                web.KeyDown += (s, e) => { if (InputShortcut(e.KeyData)) e.SuppressKeyPress = true; };
                 connect.Enabled = true;
 
                 if (File.Exists(ServerFile))
                 {
                     address.Text = File.ReadAllText(ServerFile);
-                    LoadServer();
+                    LoadServer(true);
                 } else {
                     await splash.FirstReveal;
                     if(!IsDisposed && server==null)ShowSetup("Include https:// or http:// and the full path to your server.");
@@ -442,7 +434,7 @@ namespace Furrow.SiloDev
             return uri;
         }
 
-        void LoadServer()
+        void LoadServer(bool restore=false)
         {
             var next = ParseServer(address.Text);
             if (next == null)
@@ -453,18 +445,21 @@ namespace Furrow.SiloDev
             CloseKeyboard();CloseDownloads();
             if(working)PauseDownload();
             server = next;
+            forgottenServer=null;
             AcceptButton = null;
             startupTicket++;
             if(!splash.Visible || reduceMotion)splash.Start(reduceMotion);
             setup.Hide();
             web.CoreWebView2.IsMuted = false;
             web.Show();
-            web.CoreWebView2.Navigate(server.AbsoluteUri);
+            web.CoreWebView2.Navigate(restore?RestoredPage(next):server.AbsoluteUri);
             ResumeRoute();
         }
 
         void ShowSetup(string message,bool offline=false)
         {
+            ExitMini();
+            CancelEpisodeSleep();
             if (web.CoreWebView2 != null) web.CoreWebView2.IsMuted = true;
             startupTicket++;
             splash.Dismiss();
@@ -480,6 +475,8 @@ namespace Furrow.SiloDev
 
         bool Shortcut(Keys key)
         {
+            if(key==(Keys.Control|Keys.M) && CanMini){ToggleMini();return true;}
+            if(key==Keys.Escape && mini){ExitMini();return true;}
             if(key==Keys.F11){
                 fullscreen=FormBorderStyle!=FormBorderStyle.None;
                 if(!fullscreen && web.CoreWebView2!=null && web.CoreWebView2.ContainsFullScreenElement)
@@ -502,7 +499,9 @@ namespace Furrow.SiloDev
             if(watchPage!=null && (key==Keys.PageUp || key==Keys.PageDown)){
                 WebAction(key==Keys.PageUp?"surf":"surf-back");return true;
             }
-            if (key == Keys.F2 && web.CoreWebView2 != null) BeginInvoke(new Action(ShowTools));
+            if(key==(Keys.Control|Keys.Shift|Keys.I) && CanMini){ToggleStats();return true;}
+            if(key==Keys.F2)BeginInvoke(new Action(()=>OpenSettings("Playback")));
+            else if (key==(Keys.Shift|Keys.F2) && web.CoreWebView2 != null) BeginInvoke(new Action(ShowTools));
             else if (key == (Keys.Control | Keys.Q)) BeginInvoke(new Action(Close));
             else if (key == (Keys.Control | Keys.L) && connect.Enabled)
                 ShowSetup("Enter your Silo server address. Press Enter to reconnect.");
@@ -514,23 +513,43 @@ namespace Furrow.SiloDev
 
         protected override bool ProcessCmdKey(ref Message msg, Keys key)
         {
-            return Shortcut(key) || base.ProcessCmdKey(ref msg, key);
+            return InputShortcut(key) || base.ProcessCmdKey(ref msg, key);
         }
 
         readonly Timer exitTimer=new Timer{Interval=150};
         readonly Button exitFullscreen=new ActionButton{Text="Exit fullscreen    F11",Size=new Size(192,40),Visible=false,TabStop=false};
         DateTime showExitUntil;
+        readonly Panel transport=new Panel{Visible=false,Height=44};
+        Point fullscreenPointer;
+        Button playFull;
+        void RefreshTransport(Point cursor){
+            bool playing=CanMini;
+            if(cursor!=fullscreenPointer && ClientRectangle.Contains(cursor) && (playing || cursor.Y<64))
+                showExitUntil=DateTime.UtcNow.AddSeconds(3);
+            fullscreenPointer=cursor;
+            if(DateTime.UtcNow>=showExitUntil && !transport.Bounds.Contains(cursor)){
+                transport.Hide();return;
+            }
+            int width=playing?444:196;
+            transport.Bounds=new Rectangle((ClientSize.Width-width)/2,14,width,44);
+            exitFullscreen.Location=new Point(width-194,2);
+            foreach(Control c in transport.Controls)c.Visible=playing || c==exitFullscreen;
+            transport.Show();transport.BringToFront();
+        }
+        void StyleTransport(){
+            transport.BackColor=RGB(Palette.Base);
+            foreach(Button b in transport.Controls)StyleAction(b,b==playFull);
+        }
         void BuildFullscreenExit(){
-            StyleAction(exitFullscreen,false);
             exitFullscreen.Click+=delegate{Shortcut(Keys.F11);};
-            Controls.Add(exitFullscreen);
-            exitTimer.Tick+=delegate{
-                var cursor=PointToClient(Cursor.Position);
-                bool reveal=DateTime.UtcNow<showExitUntil ||
-                    (ClientRectangle.Contains(cursor) && cursor.Y<=(exitFullscreen.Visible?64:6));
-                if(reveal&&!exitFullscreen.Visible){exitFullscreen.Show();exitFullscreen.BringToFront();}
-                else if(!reveal)exitFullscreen.Hide();
-            };
+            playFull=ShelfButton("Play / pause",()=>PlayerAction("toggle"),true);
+            var back=ShelfButton("−10 s",()=>PlayerAction("rewind"));
+            var next=ShelfButton("+10 s",()=>PlayerAction("forward"));
+            back.AutoSize=next.AutoSize=playFull.AutoSize=false;
+            back.Bounds=new Rectangle(2,2,68,40);playFull.Bounds=new Rectangle(70,2,112,40);next.Bounds=new Rectangle(182,2,68,40);
+            transport.Controls.AddRange(new Control[]{back,playFull,next,exitFullscreen});
+            StyleTransport();Controls.Add(transport);
+            exitTimer.Tick+=delegate{RefreshTransport(PointToClient(Cursor.Position));};
             Disposed+=delegate{exitTimer.Dispose();};
         }
 
@@ -549,6 +568,7 @@ namespace Furrow.SiloDev
             DarkFrame(Handle);
         }
         protected override void WndProc(ref Message message){
+            if(DesktopMessage(ref message))return;
             // The maximized caption is entirely client-drawn. Activating a
             // modal dialog must not repaint the native sizing frame over it.
             if((message.Msg==0x85 || message.Msg==0x86) && IsZoomed(message.HWnd)){
@@ -563,6 +583,13 @@ namespace Furrow.SiloDev
             const int GetMinMaxInfo=0x24;
             if(taskbar!=null && TaskbarMessage(message))return;
             base.WndProc(ref message);
+            // Move the mini player from the centre of the native top border.
+            // Keep the corners and the rest of the frame available for resizing.
+            const int HitTest=0x84,TopEdge=12,TitleBar=2;
+            if(mini && message.Msg==HitTest && message.Result.ToInt32()==TopEdge){
+                int x=(short)message.LParam.ToInt64()-Left;
+                if(x>Width/5 && x<Width*4/5)message.Result=new IntPtr(TitleBar);
+            }
             if(message.Msg!=GetMinMaxInfo || FormBorderStyle==FormBorderStyle.None)return;
             var monitor=Screen.FromHandle(message.HWnd);
             var work=monitor.WorkingArea;
@@ -572,8 +599,47 @@ namespace Furrow.SiloDev
             System.Runtime.InteropServices.Marshal.WriteInt32(message.LParam,16,work.X-monitor.Bounds.X);
             System.Runtime.InteropServices.Marshal.WriteInt32(message.LParam,20,work.Y-monitor.Bounds.Y);
         }
+        Button miniButton,fullButton;
+        bool mini;
+        Rectangle regularBounds;
+        Size regularMinimum;
+        FormWindowState regularState;
+        bool CanMini {get{return localView!=null || (watchPage!=null && web.Visible && downloadPanel==null);}}
+        void ToggleMini(){
+            if(mini){ExitMini();return;}
+            if(!CanMini)return;
+            fullscreen=false;
+            if(web.CoreWebView2.ContainsFullScreenElement)
+                web.ExecuteScriptAsync("if(document.fullscreenElement)document.exitFullscreen()");
+            SetFullscreen(false);
+            regularState=WindowState;
+            WindowState=FormWindowState.Normal;
+            regularBounds=Bounds;
+            regularMinimum=MinimumSize;
+            var area=Screen.FromControl(this).WorkingArea;
+            mini=true;
+            caption.Hide();
+            MinimumSize=new Size(360,240);
+            RestoreMiniBounds(area);
+            SetMiniChrome(true);
+            TopMost=true;
+        }
+        void ExitMini(){
+            if(!mini)return;
+            RememberMini();
+            automaticMini=false;
+            SetMiniChrome(false);
+            mini=false;
+            caption.Show();
+            TopMost=false;
+            WindowState=FormWindowState.Normal;
+            MinimumSize=regularMinimum;
+            Bounds=regularBounds;
+            WindowState=regularState;
+        }
         void SetFullscreen(bool enabled)
         {
+            if(enabled)ExitMini();
             if (enabled == (FormBorderStyle == FormBorderStyle.None)) return;
             caption.Visible=!enabled;
             if (enabled)
@@ -584,15 +650,12 @@ namespace Furrow.SiloDev
                 priorBounds = Bounds;
                 FormBorderStyle = FormBorderStyle.None;
                 Bounds = screen.Bounds;
-                if(fullscreen){
-                    showExitUntil=DateTime.UtcNow.AddSeconds(4);
-                    exitFullscreen.Location=new Point((ClientSize.Width-exitFullscreen.Width)/2,12);
-                    exitFullscreen.Show();exitFullscreen.BringToFront();exitTimer.Start();
-                }
+                showExitUntil=DateTime.UtcNow.AddSeconds(3);
+                RefreshTransport(PointToClient(Cursor.Position));exitTimer.Start();
             }
             else
             {
-                exitTimer.Stop();exitFullscreen.Hide();
+                exitTimer.Stop();transport.Hide();
                 WindowState=FormWindowState.Normal;
                 FormBorderStyle = FormBorderStyle.Sizable;
                 Bounds = priorBounds;

@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Windows.Networking.Connectivity;
 
 namespace Furrow.SiloDev
 {
@@ -18,6 +19,7 @@ namespace Furrow.SiloDev
             public string item {get;set;}
             public string file {get;set;}
             public string title {get;set;}
+            public string cover {get;set;}
             public string validator {get;set;}
             public string updated {get;set;}
             public double seconds {get;set;}
@@ -25,6 +27,9 @@ namespace Furrow.SiloDev
             public long size {get;set;}
             public int revision {get;set;}
             public string smart {get;set;}
+            public string series {get;set;}
+            public int? season {get;set;}
+            public int? episode {get;set;}
             public bool createdHere {get;set;}
             public bool ready {get;set;}
             public string status {get;set;}
@@ -44,6 +49,7 @@ namespace Furrow.SiloDev
             public string[] watched {get;set;}
             public long[] sizes {get;set;}
             public string[] episodes {get;set;}
+            public string[] labels {get;set;}
             public Download[] rows {get;set;}
         }
         Panel downloadPanel;
@@ -86,7 +92,7 @@ namespace Furrow.SiloDev
             }
         }
         async Task<string> CurrentScope(){
-            if(!web.Visible || web.CoreWebView2==null || !SameOrigin(server,new Uri(web.CoreWebView2.Source)))return "";
+            if(!WebAvailable || web.CoreWebView2==null || !SameOrigin(server,new Uri(web.CoreWebView2.Source)))return "";
             var raw=await web.ExecuteScriptAsync("window.frOffline?.scope()||''");
             return json.Deserialize<string>(raw)??"";
         }
@@ -134,16 +140,19 @@ namespace Furrow.SiloDev
         void Notice(string message){
             if(downloadPanel!=null)transferStatus.Text=message;
         }
+        long receivedBytes;
+        Control activeMeter;
         async Task Transfer(Download d){
+            travelResults.Remove(d.id);
             transfer=d;
             var path=MediaFile(d);
             long start=File.Exists(path+".part")?new FileInfo(path+".part").Length:0;
-            Notice("Preparing  ·  "+d.title);
+            receivedBytes=start;Notice("Preparing  ·  "+d.title);
             RenderLibrary();
             int ticket;
             Reply meta;
             for(;;){
-                ticket=await BeginRequest("begin",new {d.id,d.file,start,d.validator});
+                ticket=await BeginRequest("begin",new {d.id,d.file,start,d.validator,limit=desktopPrefs.limitKiB});
                 meta=json.Deserialize<Reply>(await Receive(ticket));
                 if(!meta.waiting)break;
                 await Task.Delay(3000);
@@ -166,7 +175,10 @@ namespace Furrow.SiloDev
                     var bytes=block.Item1;
                     if(bytes.Length>allowance-output.Length)throw new Exception("Smart Downloads storage limit reached.");
                     await output.WriteAsync(bytes,0,bytes.Length);
-                    Notice(d.title+"   ·   "+(output.Length/1048576)+" MB"+(d.size>0?"   ·   "+(output.Length*100/d.size)+"%":""));
+                    receivedBytes=output.Length;
+                    if(activeMeter!=null)activeMeter.Invalidate();
+                    await PaceTransfer(output.Length-start,clock.Elapsed.TotalSeconds);
+                    Notice(TransferProgress(output.Length,start,d.size,clock.Elapsed.TotalSeconds)+"   ·   "+d.title);
                     if(pausedTransfer)throw new OperationCanceledException("Paused.");
                     if(block.Item2)break;
                 }
@@ -182,6 +194,7 @@ namespace Furrow.SiloDev
             d.ready=true;SaveRecord(d);
             await Request("complete",new {d.id,d.revision});
             Notice("Available offline  ·  "+d.title);
+            Alert("Download complete. Open Downloads to play it.");
         }
         bool ConfirmDownload(string prompt,string title){
 #if SMOKE
@@ -209,6 +222,8 @@ namespace Furrow.SiloDev
                 if(series!=null && existing.smart!=series)return;
                 if(series==null && existing.smart!=null){existing.smart=null;SaveRecord(existing);}
                 if(existing.ready && File.Exists(MediaFile(existing))){Notice("Already downloaded.");return;}
+                existing.cover=d.cover??existing.cover;
+                existing.series=d.series;existing.season=d.season;existing.episode=d.episode;
                 d=existing;d.ready=false;
             }
             SaveRecord(d);
@@ -240,10 +255,27 @@ namespace Furrow.SiloDev
         sealed class SmartSettings {
             public int limit {get;set;}
             public bool paused {get;set;}
+            public bool allowMetered {get;set;}
             public List<Follow> shows {get;set;}
             public SmartSettings(){limit=20;shows=new List<Follow>();}
         }
         bool smartRunning,checkingSmart;
+        const string MeteredNotice="Smart Downloads paused until an unmetered connection is available.";
+        static bool NetworkRestricted(){
+            try{
+                var profile=NetworkInformation.GetInternetConnectionProfile();
+                if(profile==null)return true;
+                var cost=profile.GetConnectionCost();
+                return cost.NetworkCostType!=NetworkCostType.Unrestricted || cost.Roaming ||
+                    cost.OverDataLimit || cost.ApproachingDataLimit;
+            }catch(System.Runtime.InteropServices.COMException){return true;}
+            catch(UnauthorizedAccessException){return true;}
+        }
+#if SMOKE
+        Func<bool> restrictedNetwork=()=>false;
+#else
+        readonly Func<bool> restrictedNetwork=NetworkRestricted;
+#endif
         string SmartPath {get{return Path.Combine(shelf,"smart.settings");}}
         SmartSettings ReadSmart(){
             if(!File.Exists(SmartPath))return new SmartSettings();
@@ -265,16 +297,16 @@ namespace Furrow.SiloDev
         void InstallSmartDownloads(){
             var timer=new Timer{Interval=30000};
             timer.Tick+=async delegate{
-                if(checkingSmart || downloadPanel!=null || working || !web.Visible || watchPage!=null || localView!=null)return;
+                if(checkingSmart || queueChecking || downloadPanel!=null || working || !WebAvailable || watchPage!=null || localView!=null)return;
                 checkingSmart=true;
                 try{
                     string scope=await CurrentScope();
-                    if(IsDisposed || scope=="" || downloadPanel!=null || working || watchPage!=null || !web.Visible)return;
+                    if(IsDisposed || scope=="" || downloadPanel!=null || working || watchPage!=null || !WebAvailable)return;
                     var path=Path.Combine(home,"Downloads",Hash(scope));
                     if(!File.Exists(Path.Combine(path,"smart.settings")))return;
                     shelf=path;ownerKey=scope;
                     var settings=ReadSmart();
-                    if(!settings.paused && settings.shows.Count>0)Work(RefreshDownloads);
+                    if(!settings.paused && settings.shows.Count>0 && (settings.allowMetered || !restrictedNetwork()))Work(RefreshDownloads);
                 }catch(InvalidOperationException){}
                 finally{checkingSmart=false;timer.Interval=300000;}
             };
@@ -286,6 +318,22 @@ namespace Furrow.SiloDev
             if(ownerKey=="" || pausedTransfer)return;
             var config=ReadSmart();
             if(config.paused || config.shows.Count==0)return;
+            if(!config.allowMetered && restrictedNetwork()){Notice(MeteredNotice);return;}
+            using(var monitor=new Timer{Interval=1000}){
+                bool restricted=false;
+                monitor.Tick+=delegate{
+                    if(!restrictedNetwork())return;
+                    restricted=true;
+                    monitor.Stop();
+                    PauseDownload();
+                };
+                if(!config.allowMetered)monitor.Start();
+                try{await RefreshShows(config);}
+                catch(Exception){if(!restricted)throw;}
+                finally{if(restricted)Notice(MeteredNotice);}
+            }
+        }
+        async Task RefreshShows(SmartSettings config){
             smartRunning=true;
             try{
                 RenderLibrary();
@@ -316,7 +364,7 @@ namespace Furrow.SiloDev
             var plan=await Request("smart",new {item});
             var settings=ReadSmart();
             if(settings.shows.Any(x=>x.series==plan.series)){Notice("Already following "+plan.title);return;}
-            if(!ConfirmDownload("Keep the next three unwatched episodes of "+plan.title+" from this episode onward? Furrow downloads originals while open, including on metered connections, and removes watched Smart copies. Limit for all followed shows is "+settings.limit+" GiB.",
+            if(!ConfirmDownload("Keep the next three unwatched episodes of "+plan.title+" from this episode onward? Furrow downloads originals while open"+(settings.allowMetered?", including on metered connections":", only on unmetered connections")+", and removes watched Smart copies. Limit for all followed shows is "+settings.limit+" GiB.",
                 "Smart Downloads"))return;
             settings.shows.Add(new Follow{series=plan.series,title=plan.title,item=item});
             WriteSmart(settings);
@@ -324,7 +372,7 @@ namespace Furrow.SiloDev
         }
         void SmartButtons(string item){
             var settings=ReadSmart();
-            if(item!=null && (item.StartsWith("episode:")||item.StartsWith("episode-")))
+            if(Episode(item))
                 library.Controls.Add(ShelfButton("Smart Downloads   ·   Follow from this episode",()=>Work(()=>FollowShow(item))));
             var bar=new FlowLayoutPanel{AutoSize=true};
             bar.Controls.Add(ShelfButton("Smart limit   ·   "+settings.limit+" GiB",()=>{
@@ -341,6 +389,11 @@ namespace Furrow.SiloDev
                 if(!settings.paused)bar.Controls.Add(ShelfButton("Refresh now",()=>Work(RefreshDownloads)));
             }
             library.Controls.Add(bar);
+            library.Controls.Add(ShelfButton("Metered networks   ·   "+(settings.allowMetered?"Allowed":"Paused"),()=>{
+                settings.allowMetered=!settings.allowMetered;
+                WriteSmart(settings);RenderLibrary();
+                Notice(settings.allowMetered?"Smart Downloads can use metered data.":"Only manual downloads can use metered data.");
+            }));
             foreach(var follow in settings.shows){
                 bar=new FlowLayoutPanel{AutoSize=true};
                 bar.Controls.Add(ShelfButton("Stop following   ·   "+follow.title,()=>{
@@ -358,6 +411,7 @@ namespace Furrow.SiloDev
             catch(Exception e){
                 Log("Download stopped: "+(pausedTransfer?e.Message:e.ToString()));
                 Notice(e.Message);
+                if(!pausedTransfer && transfer!=null)Alert("A download stopped. Open Downloads to retry.");
                 if(!IsDisposed && web.CoreWebView2!=null)PauseDownload();
             }
             try{
@@ -395,9 +449,36 @@ namespace Furrow.SiloDev
         static string Storage(long bytes){
             return bytes>=1073741824?(bytes/1073741824.0).ToString("0.#")+" GiB":(bytes/1048576.0).ToString("0.#")+" MiB";
         }
+        static string TransferProgress(long current,long start,long total,double seconds){
+            var text=Storage(current);
+            if(total>0)text+=" / "+Storage(total)+"   ·   "+(int)Math.Min(100,current*100.0/total)+"%";
+            if(seconds<=0 || current<=start)return text;
+            double rate=(current-start)/seconds;
+            text+="   ·   "+(rate>=1048576?(rate/1048576).ToString("0.0")+" MiB/s":(rate/1024).ToString("0.#")+" KiB/s");
+            if(total>current){
+                var left=Math.Ceiling((total-current)/rate);
+                text+="   ·   "+(left>=3600?Math.Floor(left/3600)+"h "+Math.Floor(left%3600/60)+"m":
+                    left>=60?Math.Floor(left/60)+"m "+left%60+"s":left+"s")+" left";
+            }
+            return text;
+        }
+        string DiskUsage(IEnumerable<Download> records){
+            long manual=0,smart=0,partial=0;
+            foreach(var d in records){
+                var file=new FileInfo(MediaFile(d)+(d.ready?"":".part"));
+                if(!file.Exists)continue;
+                if(!d.ready)partial+=file.Length;
+                else if(d.smart==null)manual+=file.Length;
+                else smart+=file.Length;
+            }
+            var summary="Manual "+Storage(manual)+"   ·   Smart "+Storage(smart)+"   ·   Partial "+Storage(partial);
+            try{return summary+"   ·   "+Storage(new DriveInfo(Path.GetPathRoot(shelf)).AvailableFreeSpace)+" free";}
+            catch(IOException){return summary;}
+            catch(UnauthorizedAccessException){return summary;}
+        }
         void RefreshShelfTheme(){
             downloadPanel.BackColor=BackColor;downloadPanel.ForeColor=ForeColor;
-            transferStatus.ForeColor=RGB(Palette.Muted);
+            transferStatus.ForeColor=RGB(Palette.Muted);RefreshScroll(library);
             transferStatus.BackColor=library.BackColor=shelfHead.BackColor=BackColor;
             shelfSettings.Text=showSmart?"Saved titles":"Smart Downloads";
             StyleAction(shelfBack,false);StyleAction(shelfSettings,showSmart);
@@ -461,27 +542,34 @@ namespace Furrow.SiloDev
                     g.FillRectangle(track,26,69,w,8);g.FillRectangle(fill,26,69,(int)(w*(double)used/total),8);
                 }
                 Ink(g,settings.shows.Count+" followed   ·   "+(settings.paused?"Paused":"Up to three unwatched episodes per show"),new Rectangle(26,92,w,29),"Segoe UI",17,ForeColor);
-                Ink(g,"Open an episode and press Ctrl+D to follow it.",new Rectangle(26,124,w,26),"Segoe UI",16,RGB(Palette.Muted));
+                Ink(g,"Open an episode and press "+Hint(Keys.Control|Keys.D)+" to follow it.",new Rectangle(26,124,w,26),"Segoe UI",16,RGB(Palette.Muted));
             };
             info.Tag=new {title=settings.shows.Count+" shows followed",description=Storage(used)+" of "+settings.limit+" GiB   ·   Up to 3 unwatched episodes per show",fraction=(double)used/total};
             library.Controls.Add(info);
         }
         void CloseDownloads(){
             if(downloadPanel==null)return;
+            if(travelProbe!=null)travelProbe.Dispose();
+            if(offlineSleep)CancelEpisodeSleep();
+            travelResults.Clear();
             if(localView!=null)CloseLocal(false);
             ClearSurface(downloadPanel);
             downloadPanel.Dispose();downloadPanel=null;
+            miniButton.Visible=CanMini;
             if(setup.Visible){AcceptButton=connect;address.Focus();}else web.Focus();
         }
         async void ShowDownloads(){
             if(omegaPanel!=null || localView!=null || downloadPanel!=null)return;
+            keepWatching.Hide();
+            ExitMini();
+            miniButton.Visible=false;
             CloseKeyboard();
             AcceptButton=null;
             if(web.Visible)WebAction("pause");
             showSmart=false;savedCount=0;savedBytes=0;
             downloadPanel=new CanvasPanel{Dock=DockStyle.Fill,BackColor=BackColor};
             library=new BufferedFlow{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
-            DarkScroll(library);
+            ThemeScroll(library);
             transferStatus=new Label{Dock=DockStyle.Top,ForeColor=RGB(Palette.Muted),Text="Checking downloads…",AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false};
             shelfHead=new CanvasPanel{Dock=DockStyle.Top};
             shelfBack=ShelfButton("←   Back",CloseDownloads);
@@ -495,7 +583,7 @@ namespace Furrow.SiloDev
             var panel=downloadPanel;
             transferStatus.TextChanged+=delegate{
                 if(surface==panel && !panel.IsDisposed && web.CoreWebView2!=null)
-                    web.ExecuteScriptAsync("window.frPanelStatus?.("+json.Serialize(transferStatus.Text)+")");
+                    web.ExecuteScriptAsync("window.frPanelStatus?.("+json.Serialize(transferStatus.Text)+","+json.Serialize(transfer!=null && transfer.size>0?(double)receivedBytes/transfer.size:-1)+")");
             };
             var resize=new Timer{Interval=95};
             resize.Tick+=delegate{
@@ -556,7 +644,18 @@ namespace Furrow.SiloDev
                 summary=savedCount+" saved   ·   "+Storage(savedBytes),groups,
                 buttons=new[]{PanelAction(shelfBack),PanelAction(shelfSettings)}});
         }
+        static Bitmap Poster(string cover){
+            if(String.IsNullOrEmpty(cover) || cover.Length>24000 || !cover.StartsWith("/9j/"))return null;
+            try{
+                using(var stream=new MemoryStream(Convert.FromBase64String(cover)))
+                using(var image=Image.FromStream(stream,true,true))
+                    return image.Width==80 && image.Height==120?new Bitmap(image):null;
+            }catch(ArgumentException){}catch(FormatException){}catch(OutOfMemoryException){}
+            return null;
+        }
         void PopulateLibrary(){
+            activeMeter=null;
+            int artworkBudget=1024*1024;
             while(library.Controls.Count>0)library.Controls[library.Controls.Count-1].Dispose();
             var records=Records().OrderByDescending(x=>x.ready).ThenBy(x=>x.title).ToList();
             savedCount=records.Count(x=>x.ready);
@@ -569,6 +668,13 @@ namespace Furrow.SiloDev
                 SmartSummary(width);
                 SmartButtons(CurrentItem());
                 return;
+            }
+            if(working && travelProbe!=null){
+                library.Controls.Add(ShelfButton("Stop travel check",()=>{
+                    if(travelProbe==null)return;
+                    travelProbe.Dispose();
+                    Notice("Travel check stopped. Completed results are shown below.");
+                }));
             }
             if(working && transfer!=null && !transfer.ready && !pausedTransfer){
                 var active=transfer;
@@ -584,37 +690,67 @@ namespace Furrow.SiloDev
                 PauseDownload();
             }));
             var item=ownerKey==""?null:CurrentItem();
+            if(ownerKey!="" && shelf!="")QueueControls(item,width);
+            if(!working && records.Count>0)
+                library.Controls.Add(ShelfButton("Travel mode   ·   Check offline playback",()=>Work(CheckTravel)));
             if(!working && item!=null)library.Controls.Add(ShelfButton("Download current title   ·   Original quality",()=>Work(()=>QueueMovie(item)),true));
-            if(!working && item!=null && (item.StartsWith("episode:") || item.StartsWith("episode-")))library.Controls.Add(ShelfButton("Download whole season",()=>Work(()=>QueueSeason(item))));
-            if(!working && item!=null && (item.StartsWith("episode:") || item.StartsWith("episode-")))
+            if(!working && Episode(item))library.Controls.Add(ShelfButton("Download whole season",()=>Work(()=>QueueSeason(item))));
+            if(!working && Episode(item))
                 library.Controls.Add(ShelfButton("Follow with Smart Downloads",()=>Work(()=>FollowShow(item))));
             if(!working && records.Count==0){
                 var empty=new CanvasPanel{Width=width,Height=222,BackColor=RGB(Palette.Panel),Margin=new Padding(0,12,0,0)};
                 int left=Math.Min(36,width/15);
                 empty.Paint+=DrawEmpty;
-                empty.Controls.Add(new Label{Text=ownerKey==""?"Reconnect to Silo to save a title for offline playback.":"Open a film or episode and press Ctrl+D to save it here.",
+                var prompt="Open a film or episode and press "+Hint(Keys.Control|Keys.D)+" to save it here.";
+                empty.Controls.Add(new Label{Text=ownerKey==""?"Reconnect to Silo to save a title for offline playback.":prompt,
                     ForeColor=RGB(Palette.Muted),Left=left,Top=empty.Height/2-32,Width=width>720?width*2/3:width-left*2,Height=48});
                 var browse=ShelfButton(setup.Visible?"Return to setup":"Return to library",CloseDownloads,true);
                 browse.Location=new Point(left,empty.Height/2+32);
                 empty.Controls.Add(browse);
-                empty.Tag=new {title="Nothing saved yet",description="Open a film or episode and press Ctrl+D to save it here.",empty=true};
+                empty.Tag=new {title="Nothing saved yet",description=prompt,empty=true};
                 library.Controls.Add(empty);
             }
+            if(records.Count>0){
+                var usage=DiskUsage(records);
+                library.Controls.Add(new Label{Text=usage,Width=width,Height=50,ForeColor=RGB(Palette.Muted),
+                    TextAlign=ContentAlignment.MiddleLeft,Tag=new {title="Storage on this PC",description=usage}});
+            }
             foreach(var d in records){
-                var row=new FlowLayoutPanel{Width=width,Height=width<950?158:106,WrapContents=true,BackColor=RGB(Palette.Panel),Padding=new Padding(18,15,12,8),Margin=new Padding(0,8,0,4)};
+                int gap=desktopPrefs.compact?5:15;
+                var row=new FlowLayoutPanel{Width=width,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,MinimumSize=new Size(width,0),
+                    MaximumSize=new Size(width,0),WrapContents=true,BackColor=RGB(Palette.Panel),Padding=new Padding(16,gap,12,gap),Margin=new Padding(0,gap/2,0,3)};
                 int space=width<950?width-55:width-555;
-                var details=new CanvasPanel{Width=space,Height=70,AccessibleName=d.title};
-                var description=(d.smart==null?"":"Smart  ·  ")+(d.status=="unavailable"?"No longer available":d.ready?"Saved   ·   "+Storage(d.size)+(d.seconds>0?"   ·   "+TimeSpan.FromSeconds(d.seconds).ToString(@"hh\:mm\:ss"):""):working&&transfer!=null&&transfer.id==d.id?"Downloading…":"Incomplete");
-                details.Controls.Add(new Label{Text=d.title,UseMnemonic=false,AutoEllipsis=true,Font=new Font(Font.FontFamily,11,FontStyle.Bold),Width=space,Height=29});
-                details.Controls.Add(new Label{Text=description,ForeColor=RGB(Palette.Muted),Top=32,Width=space,Height=26,AutoEllipsis=true});
-                if(d.duration>0)details.Paint+=(sender,e)=>{
+                var details=new CanvasPanel{Width=space,Height=72,AccessibleName=d.title};
+                bool active=!d.ready && working && transfer!=null && transfer.id==d.id;
+                if(active)activeMeter=details;
+                var partial=new FileInfo(MediaFile(d)+".part");
+                long bytes=!d.ready && !active && partial.Exists?partial.Length:0;
+                Func<double> progress=()=>Math.Min(1,Math.Max(0,d.ready?(d.duration>0?d.seconds/d.duration:0):
+                    active?(transfer!=null && transfer.size>0?(double)receivedBytes/transfer.size:0):d.size>0?(double)bytes/d.size:0));
+                var poster=Poster(d.cover);
+                if(poster!=null)details.Disposed+=delegate{poster.Dispose();};
+                string cover=null;
+                if(poster!=null && artworkBudget>=d.cover.Length){cover=d.cover;artworkBudget-=cover.Length;}
+                var description=(d.smart==null?"":"Smart  ·  ")+(d.status=="unavailable"?"No longer available":d.ready?"Saved   ·   "+Storage(d.size)+(d.seconds>0?"   ·   "+TimeSpan.FromSeconds(d.seconds).ToString(@"hh\:mm\:ss"):""):active?"Downloading…":"Incomplete   ·   "+Storage(bytes)+(d.size>0?"   ·   "+(int)(100*progress())+"%":""));
+                string result;
+                if(travelResults.TryGetValue(d.id,out result))description=result+"   ·   "+description;
+                details.Controls.Add(new Label{Text=d.title,UseMnemonic=false,AutoEllipsis=true,Font=new Font(Font.FontFamily,11,FontStyle.Bold),Left=62,Width=space-62,Height=29});
+                details.Controls.Add(new Label{Text=description,ForeColor=RGB(Palette.Muted),Left=62,Top=30,Width=space-62,Height=26,AutoEllipsis=true});
+                details.Paint+=(sender,e)=>{
                     using(var track=new SolidBrush(RGB(Palette.Edge)))
                     using(var fill=new SolidBrush(RGB(Palette.Primary))){
-                        e.Graphics.FillRectangle(track,0,63,space,4);
-                        e.Graphics.FillRectangle(fill,0,63,(int)(space*Math.Min(1,d.seconds/d.duration)),4);
+                        if(poster!=null)e.Graphics.DrawImage(poster,0,0,48,72);
+                        else{
+                            e.Graphics.FillRectangle(track,0,0,48,72);
+                            TurnMark(e.Graphics,new Rectangle(10,22,28,28),RGB(Palette.Primary));
+                        }
+                        if(!d.ready || d.duration>0){
+                            e.Graphics.FillRectangle(track,62,63,space-62,4);
+                            e.Graphics.FillRectangle(fill,62,63,(int)((space-62)*progress()),4);
+                        }
                     }
                 };
-                row.Tag=new {title=d.title,description,fraction=d.duration>0?(double)d.seconds/d.duration:0};
+                row.Tag=new {title=d.title,d.item,d.series,cover,description,active,d.ready,known=d.size>0,fraction=progress()};
                 row.Controls.Add(details);
                 if(!working){
                     if(d.ready && File.Exists(MediaFile(d)) && d.status!="unavailable")row.Controls.Add(ShelfButton(d.seconds>0 && (d.duration<=0 || d.seconds<d.duration-1)?"Resume":"Play",()=>PlayLocal(d),true));
@@ -638,8 +774,89 @@ namespace Furrow.SiloDev
         }
         // Downloads stay in a separate, local-only document. The signed-in Silo
         // webview never receives a mapping or a path to the download folder.
+        readonly Dictionary<string,string> travelResults=new Dictionary<string,string>();
+        Microsoft.Web.WebView2.WinForms.WebView2 travelProbe;
+        string TravelProblem(Download d){
+            if(d.status=="unavailable")return "Unavailable in Silo";
+            if(!d.ready)return "Resume download";
+            try{
+                var file=new FileInfo(MediaFile(d));
+                if(!file.Exists)return "File missing";
+                if(file.Length==0 || (d.size>0 && file.Length!=d.size))return "File size changed";
+            }catch(IOException){return "Cannot read file";}
+            catch(UnauthorizedAccessException){return "Cannot read file";}
+            return null;
+        }
+        async Task CheckTravel(){
+            // Use an isolated local document. Never start the normal player, sync
+            // progress or hand the connected server a path to the saved media.
+            travelResults.Clear();
+            var records=Records().ToList();
+            int ready=0;
+            using(var view=new Microsoft.Web.WebView2.WinForms.WebView2{Size=new Size(1,1),TabStop=false}){
+                travelProbe=view;
+                Controls.Add(view);view.SendToBack();
+                try{
+                    await view.EnsureCoreWebView2Async(web.CoreWebView2.Environment);
+                    if(view.IsDisposed)return;
+                    var core=view.CoreWebView2;
+                    core.IsMuted=true;
+                    core.Settings.AreHostObjectsAllowed=false;
+                    RenderLibrary();
+                    core.SetVirtualHostNameToFolderMapping("offline.furrow.invalid",shelf,Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
+                    TaskCompletionSource<string> pending=null;
+                    view.Disposed+=delegate{if(pending!=null)pending.TrySetResult("Cancelled");};
+                    core.WebMessageReceived+=(s,e)=>{
+                        var message=e.TryGetWebMessageAsString();
+                        if(message!=null && message.StartsWith(travelResults.Count+":"))
+                            pending.TrySetResult(message.Substring(message.IndexOf(':')+1));
+                    };
+                    foreach(var d in records){
+                        if(view.IsDisposed)return;
+                        Notice("Travel mode   ·   "+(travelResults.Count+1)+" of "+records.Count+"   ·   "+d.title);
+                        var result=TravelProblem(d);
+                        if(result==null){
+                            pending=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                            core.NavigateToString(@"<!doctype html><video muted preload=auto></video><script>
+                                const v=document.querySelector('video'),send=x=>chrome.webview.postMessage('"+travelResults.Count+@":'+x);
+                                v.onloadeddata=()=>send(v.videoWidth?'Video ready':'No video track');
+                                v.onerror=()=>send('Cannot play locally');
+                                v.src='https://offline.furrow.invalid/"+Hash(d.id)+@".mkv';
+                            </script>");
+                            var completed=await Task.WhenAny(pending.Task,Task.Delay(10000));
+                            if(view.IsDisposed)return;
+                            result=completed==pending.Task?await pending.Task:"Check timed out";
+                        }
+                        travelResults[d.id]=result;
+                        if(result=="Video ready")ready++;
+                    }
+                    Notice("Travel mode   ·   "+ready+" of "+records.Count+" videos ready   ·   Checked file size and first frame");
+                }finally{travelProbe=null;}
+            }
+        }
+        Download NextLocal(Download current){
+            if(!desktopPrefs.autoplay || !Episode(current.item))return null;
+            var candidates=Records().Where(d=>d.ready && d.status!="unavailable" && Episode(d.item) &&
+                d.id!=current.id && File.Exists(MediaFile(d)));
+            if(current.series!=null && current.season.HasValue && current.episode.HasValue)
+                return candidates.FirstOrDefault(d=>d.series==current.series && d.season==current.season && d.episode==current.episode+1);
+            // Older downloads stored only the formatted show and episode title.
+            var match=System.Text.RegularExpressions.Regex.Match(current.title??"", @"^(.+ · S\d+ E)(\d+) · ");
+            int number;
+            if(!match.Success || !int.TryParse(match.Groups[2].Value,out number))return null;
+            var prefix=match.Groups[1].Value+(number+1)+" · ";
+            var matches=candidates.Where(d=>d.title!=null && d.title.StartsWith(prefix,StringComparison.Ordinal)).Take(2).ToArray();
+            return matches.Length==1?matches[0]:null;
+        }
+        string LocalSource(Download d){
+            var resume=d.duration>0&&d.seconds>=d.duration-1?0:d.seconds;
+            return "loadEpisode('https://offline.furrow.invalid/"+Hash(d.id)+".mkv',"+json.Serialize(resume)+")";
+        }
         async void PlayLocal(Download d){
             if(localView!=null || working)return;
+            if(!offlineSleep || !Episode(d.item))CancelEpisodeSleep();
+            localItem=d.item;
+            miniButton.Visible=true;
             var view=localView=new Microsoft.Web.WebView2.WinForms.WebView2{Dock=DockStyle.Fill,DefaultBackgroundColor=BackColor};
             Controls.Add(view);view.BringToFront();
             try{
@@ -660,17 +877,32 @@ namespace Furrow.SiloDev
                 core.WebMessageReceived+=(sender,e)=>{
                     if(view!=localView)return;
                     var message=e.TryGetWebMessageAsString();
-                    if(message=="back"||message=="ended"){BeginInvoke(new Action(()=>{if(view==localView)CloseLocal();}));return;}
+                    if(message=="back"||message=="ended"){BeginInvoke(new Action(async ()=>{
+                        if(view!=localView)return;
+                        if(message=="back"){CloseLocal();return;}
+                        EpisodeFinished(d.item,true);
+                        if(IsDisposed || view!=localView)return;
+                        // Keep the original video element and its audio settings and playback permission.
+                        try{
+                            var next=NextLocal(d);
+                            if(next==null){CloseLocal();return;}
+                            SaveLocal(d);
+                            d=next;localItem=d.item;lastSave=DateTime.MinValue;
+                            await view.ExecuteScriptAsync(LocalSource(d));
+                        }catch(Exception ex){
+                            if(view==localView){CloseLocal(false);Notice("Could not start the next download.");Log(ex.GetType().Name);}
+                        }
+                    }));return;}
                     if(message=="error"){CloseLocal(false);Notice("WebView2 cannot play this file. Use Silo online for server conversion.");return;}
                     var values=json.Deserialize<double[]>(message);
                     if(values==null||values.Length!=3||values[1]<=0)return;
                     d.seconds=values[0];d.duration=values[1];d.updated=DateTime.UtcNow.ToString("o");
+                    if(offlineSleep && episodesLeft>0)Countdown(d.duration-d.seconds);
                     ShowProgress(d.seconds,d.duration,values[2]==1,false);
                     if((DateTime.UtcNow-lastSave).TotalSeconds>=5){SaveLocal(d);lastSave=DateTime.UtcNow;}
                 };
                 view.Disposed+=delegate{if(d.updated!=null)SaveLocal(d);};
-                view.KeyDown+=(sender,e)=>{if(Shortcut(e.KeyData))e.SuppressKeyPress=true;};
-                var resume=d.duration>0&&d.seconds>=d.duration-1?0:d.seconds;
+                view.KeyDown+=(sender,e)=>{if(InputShortcut(e.KeyData))e.SuppressKeyPress=true;};
                 if(watchPage==null)BeginCinema();
                 core.NavigateToString(@"<!doctype html><meta charset=utf-8>
                   <style>:root{color-scheme:dark}body{margin:0;background:"+Palette.Base+@";color:white}video{width:100vw;height:100vh;display:block}
@@ -678,12 +910,26 @@ namespace Furrow.SiloDev
                   <video controls playsinline></video><button>← Downloads</button><script>
                     const v=document.querySelector('video'),send=value=>chrome.webview.postMessage(value);
                     function report(){if(Number.isFinite(v.duration))send(JSON.stringify([v.currentTime,v.duration,+v.paused]))}
-                    document.querySelector('button').onclick=()=>{report();send('back')};
-                    v.onloadedmetadata=()=>{v.currentTime="+json.Serialize(resume)+@";v.play().catch(()=>{})};
+                    const back=document.querySelector('button');
+                    let hide;
+                    function reveal(){
+                      back.style.opacity=1;back.style.pointerEvents='auto';
+                      clearTimeout(hide);
+                      hide=setTimeout(()=>{if(!back.matches(':focus-visible,:hover')){
+                        back.style.opacity=0;back.style.pointerEvents='none';
+                      }},3000);
+                    }
+                    addEventListener('pointermove',reveal);addEventListener('keydown',reveal);
+                    back.onfocus=back.onblur=reveal;reveal();
+                    back.onclick=()=>{report();send('back')};
+                    function loadEpisode(src,resume){
+                      v.onloadedmetadata=()=>{v.currentTime=resume;v.play().catch(()=>{})};
+                      v.src=src;
+                    }
                     v.ontimeupdate=v.onpause=report;
                     v.onended=()=>{report();send('ended')};
                     v.onerror=()=>send('error');
-                    v.src='https://offline.furrow.invalid/"+Hash(d.id)+@".mkv';
+                    "+LocalSource(d)+@";
                   </script>");
                 view.Focus();
             }catch(Exception ex){if(localView==view){CloseLocal(false);Notice("Could not open download.");Log(ex.GetType().Name);}}
@@ -700,7 +946,11 @@ namespace Furrow.SiloDev
         }
         void CloseLocal(bool sync=true){
             var view=localView;if(view==null)return;
+            keepWatching.Hide();
+            ExitMini();
+            localItem=null;
             localView=null;view.Dispose();
+            miniButton.Visible=CanMini;
             if(watchPage==null)EndCinema();
             if(sync&&downloadPanel!=null){RenderLibrary();if(ownerKey!="")Work(RefreshDownloads);}
         }

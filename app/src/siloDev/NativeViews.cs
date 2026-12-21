@@ -9,8 +9,12 @@ namespace Furrow.SiloDev
     {
         [System.Runtime.InteropServices.DllImport("uxtheme.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
         static extern int SetWindowTheme(IntPtr hwnd,string app,string classes);
-        static void DarkScroll(Control view){
-            view.HandleCreated+=delegate{SetWindowTheme(view.Handle,"DarkMode_Explorer",null);};
+        void RefreshScroll(Control view){
+            if(view.IsHandleCreated)SetWindowTheme(view.Handle,Palette.Name=="Light"?"Explorer":"DarkMode_Explorer",null);
+        }
+        void ThemeScroll(Control view){
+            view.HandleCreated+=delegate{RefreshScroll(view);};
+            RefreshScroll(view);
         }
         Panel DialogContent(Form dialog){
             dialog.FormBorderStyle=FormBorderStyle.None;
@@ -50,7 +54,7 @@ namespace Furrow.SiloDev
                 var message=new TextBox{Multiline=true,ReadOnly=true,TabStop=false,BorderStyle=BorderStyle.None,
                     BackColor=dialog.BackColor,ForeColor=dialog.ForeColor,Text=text.Replace("\r\n","\n").Replace("\n","\r\n"),
                     Bounds=new Rectangle(24,16,472,height),ScrollBars=height==280?ScrollBars.Vertical:ScrollBars.None};
-                DarkScroll(message);
+                ThemeScroll(message);
                 var cancel=ShelfButton(question?"No":"OK",()=>dialog.DialogResult=question?DialogResult.No:DialogResult.OK,!question);
                 cancel.AutoSize=false;
                 cancel.Bounds=new Rectangle(372,height+28,124,40);
@@ -125,8 +129,10 @@ namespace Furrow.SiloDev
                     Region=new Region(path);
             }
             public Color FocusRing;
+            public string NavigationIcon;
             string Symbol {
                 get {
+                    if(NavigationIcon!=null)return NavigationIcon;
                     if(Text=="Pause download")return "\uE769";
                     if(Text=="Cancel download"||Text=="Cancel"||Text=="Close")return "\uE711";
                     if(Text=="Run again")return "\uE72C";
@@ -168,14 +174,18 @@ namespace Furrow.SiloDev
                 string glyph=Symbol;
                 if(glyph!=""&&box.Width>48){
                     int width=TextRenderer.MeasureText(g,Text,Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width;
-                    int left=box.Left+Math.Max(3,(box.Width-width-21)/2);
+                    int left=box.Left+(NavigationIcon!=null?12:Math.Max(3,(box.Width-width-21)/2));
                     using(var face=new Font("Segoe MDL2 Assets",14,FontStyle.Regular,GraphicsUnit.Pixel))
                         TextRenderer.DrawText(g,glyph,face,new Rectangle(left,box.Top,17,box.Height),ForeColor,
                             TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
                     box.X+=21;box.Width-=21;
                 }
+                var align=TextFormatFlags.HorizontalCenter;
+                if(TextAlign==ContentAlignment.MiddleLeft && (glyph=="" || NavigationIcon!=null)){
+                    box.X+=14;box.Width-=20;align=TextFormatFlags.Left;
+                }
                 TextRenderer.DrawText(g,Text,Font,box,Enabled?ForeColor:Color.Gray,
-                    TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
+                    TextFormatFlags.VerticalCenter|align|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
             }
         }
         void StyleAction(Button b,bool primary){
@@ -226,37 +236,40 @@ namespace Furrow.SiloDev
             setup.Paint+=PaintSetup;
             setup.Resize+=delegate{CenterSetup();};
         }
+        int SetupSpace {
+            get{return keyboard==null?setup.Height:Math.Min(setup.Height,ClientSize.Height-keyboard.Height-setup.Top);}
+        }
         void CenterSetup(){
-            int w=setup.Width,h=setup.Height;
-            if(w<400||h<260)return;
+            int w=setup.Width,h=SetupSpace;
+            if(w<400||h<120)return;
             int x=Math.Max(26,w/11),width=Math.Min(w-2*x,Math.Min(490,Math.Max(370,w*36/100)));
-            int top=h<510?Math.Min(h/2-14,h-174):h/2;
-            int height=42;
+            int top=h<300?36:h<510?Math.Min(h/2-14,h-160):h/2;
+            int height=h<190?34:42;
             entryBox=new Rectangle(x,top,width,height);
             address.SetBounds(x+17,top+(height-address.PreferredHeight)/2,width-34,address.PreferredHeight);
-            status.SetBounds(x,entryBox.Bottom+8,width,54);
-            int line=entryBox.Bottom+65;
+            status.SetBounds(x,entryBox.Bottom+5,width,Math.Min(54,Math.Max(20,h-entryBox.Bottom-height-16)));
+            int line=status.Bottom+6;
             connect.SetBounds(x,line,downloads.Visible?width/2-4:width,height);
             downloads.SetBounds(x+width/2+4,line,width/2-4,height);
             setup.Invalidate();
         }
         void PaintSetup(object sender,PaintEventArgs e){
             var g=e.Graphics;
-            int w=setup.Width,h=setup.Height,x=entryBox.X,y=entryBox.Y,width=entryBox.Width;
+            int w=setup.Width,h=SetupSpace,x=entryBox.X,y=entryBox.Y,width=entryBox.Width;
             if(width<1 || w<1 || h<1)return;
             Landscape(g,setup.ClientRectangle);
             int heading=h<510?25:32;
             int brandTop=Math.Min(40,h/20);
-            TurnMark(g,new Rectangle(x,brandTop+6,34,34),RGB(Palette.Primary));
-            Ink(g,"Furrow",new Rectangle(x+48,brandTop,210,46),"Segoe UI",21,ForeColor,true);
-            Ink(g,"Connect to Silo",new Rectangle(x,y-heading-68,width,heading+24),DisplayFace,heading,ForeColor,true);
-            Ink(g,"Server address",new Rectangle(x,y-36,width,28),"Segoe UI",14,RGB(Palette.Primary),true);
+            if(h>=340)TurnMark(g,new Rectangle(x,brandTop+6,34,34),RGB(Palette.Primary));
+            if(h>=340)Ink(g,"Furrow",new Rectangle(x+48,brandTop,210,46),"Segoe UI",21,ForeColor,true);
+            if(h>=300)Ink(g,"Connect to Silo",new Rectangle(x,y-heading-68,width,heading+24),DisplayFace,heading,ForeColor,true);
+            Ink(g,"Server address",new Rectangle(x,y-36,width,28),"Segoe UI",14,RGB(Palette.AccentText),true);
             using(var box=Shape(entryBox,Math.Min(14,Corner)))
             using(var fill=new SolidBrush(address.BackColor))
             using(var edge=new Pen(RGB(address.Focused?Palette.Primary:Palette.Edge),2)){
                 g.FillPath(fill,box);g.DrawPath(edge,box);
             }
-            if(h>625)Ink(g,"F4   On-screen keyboard     ·     Enter   Connect",new Rectangle(x,h-86,width,36),"Segoe UI",16,RGB(Palette.Muted));
+            if(h>625)Ink(g,Hint(Keys.F4)+"   On-screen keyboard     ·     Enter   Connect",new Rectangle(x,h-86,width,36),"Segoe UI",16,RGB(Palette.Muted));
         }
     }
 }

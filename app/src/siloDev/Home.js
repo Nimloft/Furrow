@@ -12,6 +12,7 @@
   };
   let editor,pageBar,drawer,timer,library=[],movies=[];
   const rowName=row=>row.querySelector('h2')?.textContent.trim()||'Library';
+  // Only the large Home preview needs original artwork. Silo owns card sizing.
   // Keep access tokens, server-side crops and unknown image providers intact.
   function originalArt(src){
     if(!src || !/^https?:/i.test(src))return src;
@@ -24,62 +25,21 @@
     }
     return u.href;
   }
-  function loadArtwork(img,c,wide){
+  function loadPoster(img,c){
     const m=c.info,source=c.img.currentSrc||c.img.src;
-    const path=wide?m.series_backdrop_url||m.backdrop_url:m.series_poster_url||m.poster_url;
+    const path=m.series_poster_url||m.poster_url;
     let best=source;
     if(path)try{
       const u=new URL(path,location.origin);
       if(!u.username&&!u.password&&(u.protocol==='https:'||u.origin===location.origin))best=u.href;
     }catch{}
-    const candidates=[...new Set([originalArt(best),best,originalArt(source),source])].filter(Boolean);
+    // Keep the poster crop and fall back to the card without requesting originals.
+    const candidates=[...new Set([best,source])].filter(Boolean);
     const next=()=>{
       if(candidates.length){img.src=candidates.shift();return}
       img.onerror=null;img.style.visibility='hidden';
     };
     img.onerror=next;img.decoding='async';next();
-  }
-  // Upgrade native media cards too. Preserve their original handlers and lazy loading.
-  const upgraded=new WeakMap();
-  // Only smooth heavily reduced landscape stills. Leave poster art, logos,
-  // player frames and the full-size preview alone.
-  const cardSizes=new ResizeObserver(entries=>{
-    for(const {target} of entries)sizeStill(target);
-  });
-  function sizeStill(img){
-    const w=img.clientWidth,h=img.clientHeight;
-    img.toggleAttribute('data-fr-still',w>=120 && w<=600 && h>0 && w/h>1.35 &&
-      img.naturalWidth>=w*1.5 && img.naturalWidth>img.naturalHeight*1.35);
-  }
-  document.addEventListener('load',event=>{
-    const img=event.target;
-    if(img instanceof HTMLImageElement && img.closest('.media-card-longpress,.section-row,.media-card')){
-      cardSizes.observe(img);sizeStill(img);
-    }
-  },true);
-  function upgrade(img){
-    if(!img.matches('main img,.media-card img,[href*="/item/"] img')||img.closest('.fr-editor,.fr-marquee'))return;
-    if(img.complete && img.closest('.media-card-longpress,.section-row,.media-card'))cardSizes.observe(img);
-    const src=img.src;
-    if(img.srcset){
-      const widths=[...img.srcset.matchAll(/\s(\d+)w\s*(?:,|$)/g)].map(m=>Number(m[1]));
-      if(widths.length)img.sizes=Math.min(Math.max(...widths),Math.ceil((img.clientWidth||innerWidth)*1.5))+'px';
-      return;
-    }
-    if(upgraded.get(img)===src)return;
-    upgraded.set(img,src);
-    const best=originalArt(src);
-    if(best===src)return;
-    // Keep a decoded high-resolution source when a server's default
-    // artwork endpoint would silently return a smaller thumbnail.
-    if(img.clientWidth && img.naturalWidth>=img.clientWidth*devicePixelRatio*1.5&&!/[?&](quality|q)=/i.test(src))return;
-    const previousWidth=img.naturalWidth;
-    upgraded.set(img,best);
-    const finish=e=>{
-      img.removeEventListener('load',finish);img.removeEventListener('error',finish);
-      if((e.type==='error'||img.naturalWidth<previousWidth)&&img.src===best){upgraded.set(img,src);img.src=src}
-    };
-    img.addEventListener('error',finish);img.addEventListener('load',finish);img.src=best;
   }
   const remaining=m=>Math.max(0,Math.ceil((m.duration_seconds||m.user_data?.duration_seconds||m.runtime*60||0)-
     (m.position_seconds||m.user_state?.position_seconds||m.user_data?.position_seconds||0)));
@@ -335,7 +295,7 @@
       results.replaceChildren();
       for(const c of list){
         const m=c.info,b=button('',()=>open(c),'fr-result'),art=el('img','');
-        art.alt='';art.loading='lazy';loadArtwork(art,c,false);
+        art.alt='';art.loading='lazy';loadPoster(art,c);
         const details=el('span','');
         details.append(el('strong','',m.title||c.img.alt),el('small','',[m.year,m.runtime?m.runtime+' min':'',(m.genres||[])[0]].filter(Boolean).join(' · ')));
         b.append(art,details);results.append(b);
@@ -733,12 +693,6 @@
   // The shared observer already batches per frame, so mount straight away.
   const watch=changes=>{
     if(location.pathname.startsWith('/watch/')&&route===location.pathname&&!pageBar)return;
-    for(const change of changes){
-      if(change.target.tagName==='IMG')upgrade(change.target);
-      for(const n of change.addedNodes)if(n.nodeType===1){
-        if(n.tagName==='IMG')upgrade(n);else n.querySelectorAll('img').forEach(upgrade);
-      }
-    }
     for(const c of changes){
       const row=c.target.closest?.('section.section-row');
       if(row && c.attributeName!=='src')rowLinks.delete(row);
@@ -749,6 +703,5 @@
   else new MutationObserver(watch).observe(document.body,{childList:true,subtree:true,attributeFilter:['src','href']});
   window.addEventListener('furrow-items',()=>{if(location.pathname==='/')schedule()});
   window.addEventListener('popstate',schedule);
-  document.querySelectorAll('main img').forEach(upgrade);
   mount();
 })();
