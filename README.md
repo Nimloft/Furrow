@@ -70,6 +70,14 @@ Open **Settings → Furrow** for the installed version, update status and releas
 
 [Build and test](app/src/siloDev/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Report an issue](https://github.com/Nimloft/Furrow/issues)
 
+## Privacy
+
+Furrow sends nothing to Nimloft. The [privacy policy](https://nimloft.com/privacy#more-apps) lists everything it connects to.
+
+## How it's made
+
+AI tools write most of the code Nimloft adds to Furrow. The projects it builds on are listed under [Credits](#credits). We decide what each app should do and test it by hand on real PCs, which has taken hundreds of hours across our apps so far. If something doesn't work as it should, open an [issue](https://github.com/Nimloft/Furrow/issues).
+
 ## Credits
 
 Furrow is a fork of [Silage](https://github.com/evman/silage), the Silo desktop client by
