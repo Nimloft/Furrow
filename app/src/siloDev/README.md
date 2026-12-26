@@ -6,7 +6,7 @@ Keep the adjacent DLLs. This is a local development
 image without an installer or automatic updates.
 
 The installed build uses %LOCALAPPDATA%\Furrow\Standalone and checks for
-signed updates at startup. Use F2 → About to check manually or install a ready
+signed updates at startup and once a day. Use F2 → About to check manually or install a ready
 update. Installation restarts Furrow. The installer uses the same app
 identity as 0.9.0, but the new profile needs a fresh Silo sign-in.
 
@@ -43,9 +43,15 @@ Open a movie or episode, then select Downloads, press Ctrl+D or use F2 → Downl
 Furrow uses Silo's current profile and device. It requests original quality
 when creating downloads. On episode pages, Download whole season checks
 server support and confirms the episode count before starting. Episodes
-transfer one at a time. Re-select the season after pausing to finish the rest.
+transfer one at a time through the queue, which retries failures and resumes
+after a pause or restart. Cancelling removes the remaining episodes.
 Partial transfers resume if the server supports ranges and supplies a
 validator. Otherwise the file starts again.
+
+`frOffline.start` owns the single transfer slot and cancels the previous job.
+Use `frOffline.ask` for lookups and progress sync that must not end a transfer.
+Records can change during playback, so update them with `UpdateRecord`.
+`DownloadFolder.cs` moves the shelf and `OfflineSync.cs` sends offline progress.
 
 ### Smart Downloads
 

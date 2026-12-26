@@ -727,7 +727,7 @@ namespace Furrow.SiloDev
             int artworkBudget=1024*1024;
             while(library.Controls.Count>0)library.Controls[library.Controls.Count-1].Dispose();
             var saved=Records().ToList();
-            var shows=saved.Where(x=>x.series!=null).GroupBy(x=>x.series).Where(g=>g.Count()>1).ToDictionary(g=>g.Key,g=>ShowName(g.First()));
+            var shows=saved.Where(x=>x.series!=null).GroupBy(x=>x.series).Where(g=>g.Select(x=>x.item).Distinct().Count()>1).ToDictionary(g=>g.Key,g=>ShowName(g.First()));
             Func<Download,string> group=x=>x.series!=null && shows.ContainsKey(x.series)?x.series:null;
             var records=saved.OrderByDescending(x=>x.ready || group(x)!=null).ThenBy(x=>group(x)==null?x.title:shows[x.series],StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(x=>group(x)??"").ThenBy(x=>x.season??0).ThenBy(x=>x.episode??0).ThenBy(x=>x.title).ToList();
@@ -798,7 +798,7 @@ namespace Furrow.SiloDev
                 if(group(d)!=section && group(d)!=null){
                     var members=records.Where(x=>x.series==d.series).ToList();
                     int seen=members.Count(Finished);
-                    var count=members.Count+" episodes"+(seen>0?"   ·   "+seen+" watched":"")+"   ·   "+Storage(members.Where(x=>x.ready).Sum(x=>x.size));
+                    var count=members.Select(x=>x.item).Distinct().Count()+" episodes"+(seen>0?"   ·   "+seen+" watched":"")+"   ·   "+Storage(members.Where(x=>x.ready).Sum(x=>x.size));
                     library.Controls.Add(new Label{Text=shows[d.series]+"   ·   "+count,UseMnemonic=false,AutoEllipsis=true,Width=width,Height=40,
                         Font=new Font(Font.FontFamily,11,FontStyle.Bold),TextAlign=ContentAlignment.BottomLeft,
                         Tag=new {title=shows[d.series],description=count,heading=true}});
