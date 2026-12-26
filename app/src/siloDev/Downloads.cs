@@ -34,6 +34,8 @@ namespace Furrow.SiloDev
             public string version {get;set;}
             // Attempts to save subtitles and skip points, or ExtrasDone.
             public int extras {get;set;}
+            public bool hdr {get;set;}
+            public double subtitleDelay {get;set;}
             public Marker[] markers {get;set;}
             public List<SavedSubtitle> subtitles {get;set;}
             public bool ready {get;set;}
@@ -48,6 +50,8 @@ namespace Furrow.SiloDev
             public bool resume {get;set;}
             public string device {get;set;}
             public string cues {get;set;}
+            public string cover {get;set;}
+            public bool hdr {get;set;}
             public Marker[] markers {get;set;}
             public SavedSubtitle[] subtitles {get;set;}
             public string validator {get;set;}
@@ -317,7 +321,7 @@ namespace Furrow.SiloDev
                 if(series==null && existing.smart!=null)UpdateRecord(existing,x=>x.smart=null);
                 if(existing.ready && File.Exists(MediaFile(existing))){Notice("Already downloaded.");return;}
                 existing.cover=d.cover??existing.cover;
-                existing.version=d.version??existing.version;
+                existing.version=d.version??existing.version;existing.hdr=d.hdr;
                 existing.series=d.series;existing.season=d.season;existing.episode=d.episode;
                 d=existing;d.ready=false;d.extras=0;
             }
@@ -786,6 +790,7 @@ namespace Furrow.SiloDev
             if(showSmart && shelfSettings.Visible && !working){
                 SmartSummary(width);
                 SmartButtons(CurrentItem());
+                AlertButtons();
                 return;
             }
             if(working && travelProbe!=null){
@@ -816,6 +821,10 @@ namespace Furrow.SiloDev
             bool transferring=working && transfer!=null && travelProbe==null;
             if(ownerKey!="" && item!=null && (!working || transferring))VersionControls(item,width);
             if(!working && Episode(item))library.Controls.Add(ShelfButton("Download whole season",()=>Work(()=>QueueSeason(item))));
+            if(ownerKey!="" && Episode(item) && (!working || transferring))
+                library.Controls.Add(ShelfButton("Tell me about new episodes",()=>Aside(()=>AlertForShow(item))));
+            if(ownerKey!="" && shelf!="" && (transferring || QueueWaiting()))
+                library.Controls.Add(ShelfButton("Sleep this PC when downloads finish   ·   "+(sleepAfterDownloads?"On":"Off"),()=>{SleepAfterDownloads(!sleepAfterDownloads);RenderLibrary();}));
             if(!working && Episode(item))
                 library.Controls.Add(ShelfButton("Follow with Smart Downloads",()=>Work(()=>FollowShow(item))));
             if(!working && records.Count==0){
@@ -1052,7 +1061,8 @@ namespace Furrow.SiloDev
                     e.Cancel=!loading || !(e.Uri=="about:blank"||e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase));
                     loading=false;
                 };
-                core.SetVirtualHostNameToFolderMapping("offline.furrow.invalid",shelf,Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
+                // This page holds only Furrow's player. Night sound needs to read the audio.
+                core.SetVirtualHostNameToFolderMapping("offline.furrow.invalid",shelf,Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
                 var lastSave=DateTime.MinValue;
                 core.WebMessageReceived+=(sender,e)=>{
                     if(view!=localView)return;
@@ -1085,8 +1095,9 @@ namespace Furrow.SiloDev
                 view.Disposed+=delegate{if(d.updated!=null)SaveLocal(d);};
                 view.KeyDown+=(sender,e)=>{if(InputShortcut(e.KeyData))e.SuppressKeyPress=true;};
                 if(watchPage==null)BeginCinema();
+                if(d.hdr && EnableHdr()){await Task.Delay(1200);if(localView!=view)return;}
                 core.NavigateToString(Resource("LocalPlayer",false).Replace("@BASE@",Palette.Base).Replace("@PANEL@",Palette.Panel)
-                    .Replace("@TEXT@",Palette.Text).Replace("@LOAD@",LocalSource(d)));
+                    .Replace("@TEXT@",Palette.Text).Replace("@KEY@",Palette.Primary).Replace("@NIGHT@",Resource("Night",false)).Replace("@LOAD@",LocalSource(d)));
                 view.Focus();
             }catch(Exception ex){if(localView==view){CloseLocal(false);RenderLibrary();Notice("Could not open download.");Log(ex.GetType().Name);}}
         }

@@ -1,0 +1,58 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>Furrow remote</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#090a0b;color:#fafafa;font:16px system-ui,sans-serif;display:flex;flex-direction:column;gap:18px;padding:24px 18px;max-width:460px;margin:auto;touch-action:manipulation}
+h1{font-size:19px;margin:0;overflow-wrap:anywhere}p{margin:4px 0 0;color:#a6a7ad}progress{width:100%;height:6px;accent-color:#f2bc62}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}button{min-height:62px;border:1px solid #303238;border-radius:14px;background:#17181b;color:inherit;font:600 16px system-ui,sans-serif}button:active{background:#2a2c31}
+.main{background:#f2bc62;color:#111;border-color:transparent}</style>
+<div><h1 id=title>Connecting…</h1><p id=info></p></div><progress id=bar max=1 value=0></progress>
+<div class=row><button data-do=rewind>−10</button><button data-do=toggle class=main id=play>Play</button><button data-do=forward>+10</button>
+<button data-do=quieter>Volume −</button><button data-do=subs>Subtitles</button><button data-do=louder>Volume +</button></div>
+<div class=row><button data-do=back>Back</button><button data-do=up>▲</button><button data-do=next>Next</button><button data-do=left>◀</button><button data-do=accept class=main>OK</button><button data-do=right>▶</button><span></span><button data-do=down>▼</button><span></span></div>
+<script>
+// The code after # never leaves the phone. Every request is signed with it, so
+// someone else on the network cannot send commands or repeat one.
+const code=location.hash.slice(1);history.replaceState(null,'','/');
+if(code)sessionStorage.setItem('code',code);
+const key=code||sessionStorage.getItem('code')||'',$=id=>document.getElementById(id);
+function sha256(data){
+  const w=new Uint32Array(64),rot=(x,n)=>x>>>n|x<<32-n,h=[],k=[];
+  for(let n=2;k.length<64;n++){let prime=true;for(let i=2;i*i<=n;i++)if(n%i===0){prime=false;break}
+    if(!prime)continue;const part=x=>(x-Math.floor(x))*4294967296|0;if(h.length<8)h.push(part(Math.sqrt(n)));k.push(part(Math.cbrt(n)))}
+  const size=data.length+9+63>>6<<6,m=new Uint8Array(size),view=new DataView(m.buffer);
+  m.set(data);m[data.length]=128;view.setUint32(size-4,data.length*8);
+  for(let at=0;at<size;at+=64){
+    for(let i=0;i<16;i++)w[i]=view.getUint32(at+i*4);
+    for(let i=16;i<64;i++){const a=w[i-15],b=w[i-2];w[i]=w[i-16]+(rot(a,7)^rot(a,18)^a>>>3)+w[i-7]+(rot(b,17)^rot(b,19)^b>>>10)}
+    let [a,b,c,d,e,f,g,z]=h;
+    for(let i=0;i<64;i++){const x=z+(rot(e,6)^rot(e,11)^rot(e,25))+(e&f^~e&g)+k[i]+w[i]|0,y=(rot(a,2)^rot(a,13)^rot(a,22))+(a&b^a&c^b&c)|0;z=g;g=f;f=e;e=d+x|0;d=c;c=b;b=a;a=x+y|0}
+    [a,b,c,d,e,f,g,z].forEach((x,i)=>h[i]=h[i]+x|0);
+  }
+  const out=new Uint8Array(32),o=new DataView(out.buffer);h.forEach((x,i)=>o.setInt32(i*4,x));return out;
+}
+const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join(''),bytes=s=>new TextEncoder().encode(s);
+function sign(message){
+  let k=bytes(key);if(k.length>64)k=sha256(k);
+  const pad=n=>{const b=new Uint8Array(64).fill(n);k.forEach((x,i)=>b[i]^=x);return b},join=(a,b)=>{const c=new Uint8Array(a.length+b.length);c.set(a);c.set(b,a.length);return c};
+  return hex(sha256(join(pad(0x5c),sha256(join(pad(0x36),bytes(message))))));
+}
+const me=hex(crypto.getRandomValues(new Uint8Array(8)));let count=0,session='',busy=Promise.resolve(),lost=0;
+async function call(action){
+  if(!session)session=(await (await fetch('/hello',{method:'POST',cache:'no-store'})).json()).session;
+  const n=++count,r=await fetch('/do',{method:'POST',cache:'no-store',headers:{'Content-Type':'text/plain'},body:[me,n,action,sign([session,me,n,action].join('|'))].join('|')});
+  if(r.status===403){session='';throw Error('refused')}
+  if(!r.ok)throw Error('offline');
+  return r.json();
+}
+const clock=t=>{t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t/60)%60,s=String(t%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+s:m+':'+s};
+function show(s){
+  lost=0;$('title').textContent=s.title||(s.duration?'Playing':'Nothing playing');
+  $('info').textContent=s.duration?clock(s.seconds)+' of '+clock(s.duration)+(s.paused?' · Paused':''):'Use the arrows to browse Furrow.';
+  $('bar').value=s.duration?s.seconds/s.duration:0;$('play').textContent=s.duration&&!s.paused?'Pause':'Play';
+}
+function fail(e){
+  if(!key||e.message==='refused'){$('title').textContent='Scan the code in Furrow again.';$('info').textContent='';return}
+  if(++lost>2){$('title').textContent='Furrow is not reachable.';$('info').textContent='Check that the remote is on and both devices use the same Wi-Fi.'}
+}
+const ask=action=>busy=busy.then(()=>call(action)).then(show).catch(fail);
+for(const b of document.querySelectorAll('[data-do]'))b.onclick=()=>{navigator.vibrate?.(12);ask(b.dataset.do)};
+ask('state');setInterval(()=>{if(!document.hidden)ask('state')},2000);
+</script></html>

@@ -57,7 +57,7 @@ namespace Furrow.SiloDev {
             }catch(Exception e){complete=false;Log("Subtitles and skip points: "+e.Message);}
             if(IsDisposed || ownerKey!=owner || shelf!=folder || relocating)return;
             UpdateRecord(d,x=>{
-                if(info!=null){x.markers=info.markers;x.subtitles=saved;}
+                if(info!=null){x.hdr=info.hdr;x.markers=info.markers;x.subtitles=saved;}
                 x.extras=complete?ExtrasDone:x.extras+1;
             });
         }
@@ -80,7 +80,9 @@ namespace Furrow.SiloDev {
             var tracks=LocalSubtitles(d);
             int pick=string.IsNullOrEmpty(desktopPrefs.subtitleLanguage)?-1:tracks.FindIndex(x=>x.language==desktopPrefs.subtitleLanguage && x.forced==desktopPrefs.subtitleForced);
             var more=new {markers=d.markers??new Marker[0],tracks=tracks.Select(x=>x.label).ToArray(),pick,
-                rate=desktopPrefs.offlineRate>0?desktopPrefs.offlineRate:1,next=NextLocal(d)!=null};
+                rate=desktopPrefs.offlineRate>0?desktopPrefs.offlineRate:1,next=NextLocal(d)!=null,
+                look=(desktopPrefs.subtitleLook??"1,1").Split(',').Select(int.Parse).ToArray(),delay=d.subtitleDelay,desktopPrefs.night,
+                title=d.title,artist=d.series==null?"":ShowName(d),art=d.cover};
             // The text goes inside a script element.
             return "loadEpisode("+json.Serialize(LocalUrl(d))+","+json.Serialize(resume)+","+json.Serialize(more).Replace("</","<\\/")+")";
         }
@@ -91,6 +93,17 @@ namespace Furrow.SiloDev {
                 if(double.TryParse(message.Substring(5),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out rate) && rate>=.75 && rate<=2){
                     desktopPrefs.offlineRate=rate;SaveDesktopPreferences();
                 }
+                return true;
+            }
+            if(message=="full"){BeginInvoke(new Action(()=>{if(localView!=null)Shortcut(System.Windows.Forms.Keys.F11);}));return true;}
+            if(message.StartsWith("night:",StringComparison.Ordinal)){desktopPrefs.night=message=="night:1";SaveDesktopPreferences();return true;}
+            if(message.StartsWith("look:",StringComparison.Ordinal)){
+                if(System.Text.RegularExpressions.Regex.IsMatch(message,@"\Alook:[0-3],[0-2]\z")){desktopPrefs.subtitleLook=message.Substring(5);SaveDesktopPreferences();}
+                return true;
+            }
+            if(message.StartsWith("delay:",StringComparison.Ordinal)){
+                if(double.TryParse(message.Substring(6),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out rate) && Math.Abs(rate)<=60)
+                    UpdateRecord(d,x=>x.subtitleDelay=rate);
                 return true;
             }
             if(!message.StartsWith("subs:",StringComparison.Ordinal))return false;

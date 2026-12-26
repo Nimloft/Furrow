@@ -132,6 +132,28 @@
       return {content_id:x.content_id,title:x.title,series_id:x.series_id,series_title:x.series_title,
         season_number:x.season_number,episode_number:x.episode_number};
     }
+    if(op==='now'){
+      check(safe(args.item),'Invalid title.');
+      const x=await data('watch/'+encodeURIComponent(args.item));
+      return {title:x.title,series_title:x.series_title,season_number:x.season_number,episode_number:x.episode_number,cover:await thumbnail(x)};
+    }
+    if(op==='newest'){
+      check(safe(args.item),'Open an episode to follow a show.');
+      const detail=await data('watch/'+encodeURIComponent(args.item));
+      check(safe(detail.series_id),'Open an episode to follow a show.');
+      const root='catalog/series/'+encodeURIComponent(detail.series_id)+'/seasons',seasons=await data(root),episodes=[],labels=[];
+      // New episodes arrive in the latest seasons. Season 0 holds specials.
+      const numbers=seasons.items.map(s=>s.season_number).filter(n=>Number.isInteger(n)&&n>0).sort((a,b)=>b-a).slice(0,2);
+      for(const number of numbers){
+        const list=await data(root+'/'+number+'/episodes');
+        for(const row of list.items){
+          if(!available(row)||!safe(row.content_id)||!row.files?.length||episodes.includes(row.content_id))continue;
+          episodes.push(row.content_id);
+          labels.push(((detail.series_title||'Series')+' · S'+number+' E'+row.episode_number+(row.title?' · '+row.title:'')).slice(0,200));
+        }
+      }
+      return {series:detail.series_id,title:detail.series_title||detail.series_id,episodes,labels};
+    }
     if(op==='versions'){
       check(safe(args.item),'Open a movie or episode.');
       return {versions:versions(await data('watch/'+encodeURIComponent(args.item)))};
@@ -285,7 +307,7 @@
       const title=detail.series_title?detail.series_title+' · S'+detail.season_number+' E'+detail.episode_number+' · '+detail.title:detail.title;
       const cover=await thumbnail(detail);
       check(scope===owner,'Profile changed.');
-      return {...clean(row),createdHere,title,cover,version:choices.length>1?choices.find(v=>v.file===file).label:null,seconds:detail.user_data?.position_seconds||0,
+      return {...clean(row),createdHere,title,cover,hdr:!!detail.versions.find(v=>String(v.file_id)===file)?.hdr,version:choices.length>1?choices.find(v=>v.file===file).label:null,seconds:detail.user_data?.position_seconds||0,
         series:detail.series_id,season:detail.season_number,episode:detail.episode_number};
     }
     check(safe(args.id),'Invalid download.');
@@ -295,6 +317,7 @@
       const result={markers:[],subtitles:[]};
       const detail=await data('watch/'+encodeURIComponent(args.item));
       const version=detail.versions?.find(v=>String(v.file_id)===args.file);
+      result.hdr=!!version?.hdr;
       const rows=version?.marker_segments||detail.marker_segments||['intro','recap','credits','preview'].map(kind=>({kind,...(version?.[kind]||detail[kind])}));
       // Credits without an end run to the end of the video.
       for(const m of rows)if(m?.kind==='credits'&&m.start_seconds>=0&&m.end_seconds==null)result.markers.push({kind:m.kind,start:+m.start_seconds,end:1e7});
@@ -409,7 +432,7 @@
       const ticket=++lastAsk;
       asked.set(ticket,false);
       const done=value=>{if(asked.has(ticket))asked.set(ticket,value)};
-      (['playbackTitle','season','versions','sync','speed','extras','subtitle'].includes(op)?run(op,args,AbortSignal.timeout(op==='subtitle'?170000:45000)):Promise.reject(Error('Unknown request.')))
+      (['playbackTitle','season','versions','sync','speed','extras','subtitle','now','newest'].includes(op)?run(op,args,AbortSignal.timeout(op==='subtitle'?170000:45000)):Promise.reject(Error('Unknown request.')))
         .then(done,e=>done({error:e.message||'Request failed'}));
       return ticket;
     },

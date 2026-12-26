@@ -53,6 +53,10 @@ Use `frOffline.ask` for lookups and progress sync that must not end a transfer.
 Records can change during playback, so update them with `UpdateRecord`.
 `OfflineExtras.cs` saves subtitles (`<id>.<n>.cues`) and skip points beside a
 download. `LocalPlayer.html` is the offline player.
+`Displays.cs` covers screens and HDR, `Power.cs` sleep, `Viewing.cs` now playing,
+stats and the taskbar menu, and `EpisodeAlerts.cs` new episodes. `Remote.cs`
+serves `Remote.html` on the local network with a signed, fixed set of commands.
+Keep that list free of anything that reads or changes files, settings or accounts.
 `DownloadFolder.cs` moves the shelf and `OfflineSync.cs` sends offline progress.
 
 ### Smart Downloads

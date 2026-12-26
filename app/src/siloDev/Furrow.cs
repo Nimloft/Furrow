@@ -208,8 +208,13 @@ namespace Furrow.SiloDev
             }
             Application.EnableVisualStyles();
             InstallCrashHandlers();
+            string open=args.Length==2 && args[0]=="--open" && Array.IndexOf(OpenCommands,args[1])>=0?args[1]:null;
             Log("Furrow "+BuildVersion.ToString(3)+" starting");
             var form=new Furrow{alreadyRetried=Array.IndexOf(args,"--recovered")>=0};
+            if(open!=null){
+                if(HandOver(form.PipeName,open)){form.Dispose();return 0;}
+                form.RequestOpenLater(open);
+            }
             Application.Run(form);
             if(form.restartRequested){
                 try{
@@ -399,7 +404,7 @@ namespace Furrow.SiloDev
                         try {
                             if(server!=null && Home.AbsoluteUri!=forgottenServer){
                                 File.WriteAllText(ServerFile,Home.AbsoluteUri);
-                                RememberServer(Home);
+                                RememberServer(Home);UpdateJumpList();
                             }
                         }
                         catch (IOException) { Text = AppName+" | Could not save server"; }
@@ -653,7 +658,7 @@ namespace Furrow.SiloDev
             if (enabled)
             {
                 priorState = WindowState;
-                var screen = Screen.FromControl(this);
+                var screen = FullscreenTarget();
                 WindowState = FormWindowState.Normal;
                 priorBounds = Bounds;
                 FormBorderStyle = FormBorderStyle.None;

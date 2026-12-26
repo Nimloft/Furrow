@@ -47,6 +47,7 @@ namespace Furrow.SiloDev
         }
         void ShowProgress(double seconds,double duration,bool paused,bool next){
             if(IsDisposed)return;
+            Watching(seconds,duration,paused);
             if(playFull!=null)playFull.Text=duration>0?(paused?"Play":"Pause"):"Play / pause";
             if(taskbar==null)return;
             bool visible=duration>0 && seconds>=0 && !double.IsInfinity(duration);
@@ -87,6 +88,7 @@ namespace Furrow.SiloDev
                     var data=new JavaScriptSerializer().Deserialize<double[]>(raw);
                     if(data!=null && data.Length==4)ShowProgress(data[0],data[1],data[2]==1,data[3]==1);
                     else ShowProgress(0,0,false,false);
+                    await ApplyNight();
                 }catch(InvalidOperationException){}catch(ArgumentException){}
                 finally{readingVideo=false;}
             };
