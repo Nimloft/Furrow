@@ -150,16 +150,14 @@ namespace Furrow.SiloDev {
         DateTime openUntil;
         bool UpdateJumpList(){
             try{
-                var list=new System.Windows.Shell.JumpList{ShowRecentCategory=false,ShowFrequentCategory=false};
-                Action<string,string,string> add=(title,about,command)=>list.JumpItems.Add(new System.Windows.Shell.JumpTask{
-                    Title=title,Description=about,Arguments="--open "+command,ApplicationPath=Application.ExecutablePath,IconResourcePath=Application.ExecutablePath});
+                var list=new List<string[]>();
                 if(CanContinue && !desktopPrefs.noViewing){
                     var name=Viewing.lastTitle??"";
-                    add("Continue "+(name.Length>60?name.Substring(0,59)+"…":name),"Open the last title you watched","continue");
+                    list.Add(new[]{"Continue "+(name.Length>60?name.Substring(0,59)+"…":name),"Open the last title you watched","--open continue"});
                 }
-                add("Downloads","Open saved titles","downloads");
-                add("Plan","Tonight's Pick, Finish by and Channels","plan");
-                list.Apply();return true;
+                list.Add(new[]{"Downloads","Open saved titles","--open downloads"});
+                list.Add(new[]{"Plan","Tonight's Pick, Finish by and Channels","--open plan"});
+                TaskMenu.Apply(list.ToArray());return true;
             }catch(Exception e){Log("Jump list: "+e.Message);return false;}
         }
         bool CanContinue {get{return Viewing.lastItem!=null && Home!=null && Viewing.lastServer==Home.AbsoluteUri;}}
