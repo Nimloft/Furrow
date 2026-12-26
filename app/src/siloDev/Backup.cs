@@ -22,7 +22,7 @@ namespace Furrow.SiloDev {
         async Task<string> CreateBackup(){
             // Copy, so removing the parts tied to this PC does not change the live settings.
             var settings=json.Deserialize<DesktopPreferences>(json.Serialize(desktopPrefs));
-            settings.page=null;settings.window=null;settings.downloadFolder=null;
+            settings.page=null;settings.window=null;settings.downloadFolder=null;settings.screen=null;
             settings.x=settings.y=settings.width=settings.height=0;
             string moments=null;
             if(WebAvailable && web.CoreWebView2!=null && homeServer==null && await SafeScope()!="")
@@ -40,7 +40,7 @@ namespace Furrow.SiloDev {
             var next=backup.settings;
             Sanitise(next);
             // Keep what belongs to this PC.
-            next.page=desktopPrefs.page;next.window=desktopPrefs.window;next.downloadFolder=desktopPrefs.downloadFolder;
+            next.page=desktopPrefs.page;next.window=desktopPrefs.window;next.downloadFolder=desktopPrefs.downloadFolder;next.screen=desktopPrefs.screen;
             next.x=desktopPrefs.x;next.y=desktopPrefs.y;next.width=desktopPrefs.width;next.height=desktopPrefs.height;
             var servers=(next.servers??new List<string>()).Concat(desktopPrefs.servers??new List<string>());
             next.servers=servers.Distinct().Take(20).ToList();

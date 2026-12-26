@@ -59,7 +59,7 @@ namespace Furrow.SiloDev
             await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 "if(window===top && /^https?:$/.test(location.protocol))document.addEventListener('DOMContentLoaded',()=>{\n"+
                 "window.frHookList="+Resource("HookList",false)+";\nwindow.frHookLabels="+Resource("HookLabels",false)+";\n"+Resource("Hooks",false)+"\n"+
-                Resource("Home",false)+"\n"+Resource("Controls",false)+"\n"+Resource("Moments",false)+"\n"+Resource("Panels",false)+"\n},{once:true})");
+                Resource("Home",false)+"\n"+Resource("Controls",false)+"\n"+Resource("Night",false)+"\n"+Resource("Moments",false)+"\n"+Resource("Panels",false)+"\n},{once:true})");
             string overlay=null;
             bool forOmega=false;
             core.DOMContentLoaded += async delegate {

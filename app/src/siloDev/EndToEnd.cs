@@ -559,6 +559,123 @@ namespace Furrow.SiloDev
                     File.WriteAllText(shelfFile,lastShelf);
                 }
             }
+            static async Task AlertTests(Furrow f){
+                var p=f.desktopPrefs;int start=p.startHour,end=p.endHour;var folder=f.shelf;
+                p.startHour=(DateTime.Now.Hour+3)%24;p.endHour=(p.startHour+1)%24;
+                try{
+                    f.RenderLibrary();Shelf(f,"Tell me about new");
+                    await Until(()=>f.ReadAlerts(folder).Count==1,"follow a show for new episodes");
+                    var show=f.ReadAlerts(folder)[0];
+                    Check(show.series=="series:sample" && show.known.Count==4 && p.alerts,"released episodes are known and alerts are on");
+                    f.lastAlert=null;f.episodeCheck=DateTime.MinValue;f.CheckEpisodes();
+                    await Until(()=>!f.checkingEpisodes && f.episodeCheck>DateTime.UtcNow,"check for new episodes");
+                    Check(f.lastAlert==null,"nothing new, no alert");
+                    f.EditAlerts(folder,list=>{list[0].known.Remove("episode:4");list[0].download=true;});
+                    f.episodeCheck=DateTime.MinValue;f.CheckEpisodes();
+                    await Until(()=>f.lastAlert!=null && !f.checkingEpisodes,"a new episode alert");
+                    Check(f.lastAlert.StartsWith("New episode: Demo series · S1 E4") && f.alertItem=="episode:4" && f.ReadQueue().files.Any(x=>x.item=="episode:4") &&
+                        f.ReadAlerts(folder)[0].known.Count==4,"the alert names the episode and queues it once "+f.lastAlert);
+                    f.EditQueue(q=>q.files.Clear());
+                    f.shelfSettings.PerformClick();Shelf(f,"Stop alerts");
+                    Check(f.ReadAlerts(folder).Count==0,"stop episode alerts");
+                    f.shelfSettings.PerformClick();
+                    var now=await f.Ask(f.ownerKey,"now",new {item="episode:2"});
+                    Check(now.series_title=="Demo series" && now.episode_number==2,"now playing details");
+                }finally{
+                    File.Delete(AlertsPath(folder));f.alertItem=null;
+                    p.startHour=start;p.endHour=end;p.alerts=false;f.ConfigureTray();f.SaveDesktopPreferences();
+                }
+            }
+            static string Signed(RemoteServer r,string client,long count,string action){
+                using(var hmac=new System.Security.Cryptography.HMACSHA256(r.key))
+                    return client+"|"+count+"|"+action+"|"+BitConverter.ToString(hmac.ComputeHash(System.Text.Encoding.ASCII.GetBytes(r.session+"|"+client+"|"+count+"|"+action))).Replace("-","").ToLowerInvariant();
+            }
+            static void InspectDialog(Furrow f,string title,string capture,Action open){
+                Exception failure=null;bool seen=false;
+                using(var timer=new Timer{Interval=100}){
+                    timer.Tick+=delegate{
+                        var dialog=f.OwnedForms.FirstOrDefault(w=>w.Text==title);if(dialog==null)return;
+                        timer.Stop();
+                        try{seen=true;CapturePanel(dialog,capture);}catch(Exception e){failure=e;}finally{dialog.Close();}
+                    };
+                    timer.Start();open();
+                }
+                Check(seen && failure==null,capture+" dialog "+failure);
+            }
+            static async Task WindowsTests(Furrow f){
+                var p=f.desktopPrefs;
+                // Screens and HDR. The fake display never changes the real one.
+                var real=f.displays;var change=f.setHdr;
+                Console.WriteLine("Displays: "+string.Join(", ",ReadDisplays().Select(x=>x.name+" HDR "+x.hdr)));
+                var log="";var device=Screen.FromControl(f).DeviceName;
+                var fake=new Display{device=device,name="TV",path="tv",hdr=true};
+                try{
+                    f.displays=()=>new List<Display>{fake};
+                    f.setHdr=(d,on)=>{log+=on?"+":"-";d.hdrOn=on;return true;};
+                    Check(!f.EnableHdr() && log=="","HDR is left alone by default");
+                    p.autoHdr=true;
+                    Check(f.EnableHdr() && log=="+" && File.ReadAllText(f.HdrMarker)=="tv","HDR on for playback");
+                    f.RestoreHdr();
+                    Check(log=="+-" && !File.Exists(f.HdrMarker),"HDR off after playback");
+                    fake.hdrOn=true;Check(f.EnableHdr() && f.hdrDisplay==null && log=="+-","HDR that was already on stays on");
+                    File.WriteAllText(f.HdrMarker,"tv");f.RecoverHdr();
+                    Check(log=="+--" && !File.Exists(f.HdrMarker) && !fake.hdrOn,"HDR is restored after a crash");
+                    fake.hdr=false;Check(!f.EnableHdr() && !f.HdrReady && log=="+--","a screen without HDR is not changed");
+                    p.screen="tv";Check(f.FullscreenTarget().DeviceName==device,"chosen fullscreen screen");
+                    p.screen="gone";Check(f.FullscreenTarget().DeviceName==device,"a missing screen falls back");
+                }finally{f.displays=real;f.setHdr=change;p.autoHdr=false;p.screen=null;}
+
+                bool slept=false;var sleep=f.suspend;
+                f.suspend=()=>slept=true;p.alerts=true;f.ConfigureTray();
+                try{
+                    f.SleepAfterDownloads(true);
+                    for(int i=0;i<6;i++)f.PowerTick();
+                    Check(f.stayAwake!=null && f.stayAwake.Visible && f.lastAlert.Contains("sleep") && !slept,"one minute warning before sleep");
+                    f.stayAwake.PerformClick();for(int i=0;i<6;i++)f.PowerTick();
+                    Check(!f.sleepAfterDownloads && !f.stayAwake.Visible && !slept,"stay awake cancels sleep");
+                    f.SleepAfterDownloads(true);f.pcSleepAt=DateTime.UtcNow.AddSeconds(-1);f.quietChecks=5;f.PowerTick();
+                    Check(slept && !f.sleepAfterDownloads,"sleep once downloads finish");
+                }finally{f.suspend=sleep;p.alerts=false;f.ConfigureTray();}
+
+                Func<string,string,string,string,double,ViewedDay> row=(day,item,title,series,seconds)=>new ViewedDay{day=day,item=item,title=title,series=series,seconds=seconds};
+                var rows=new[]{row("2026-12-01","movie:1","Film",null,3600),row("2026-12-02","episode:1","A","Show",5400),row("2026-12-02","episode:2","B","Show",1800),row("2025-01-01","movie:2","Old",null,60)};
+                var year=ViewingSummary(rows,"2026");
+                Check(year.StartsWith("3 h 0 min watched on 2 days") && year.Contains("1 films   ·   2 episodes") && year.Contains("Show   ·   2 h 0 min") && !year.Contains("Old") &&
+                    ViewingSummary(rows,"2024").StartsWith("Nothing"),"viewing summary");
+                InspectDialog(f,"Furrow   /   Viewing stats","ViewingStats",f.ShowViewing);
+                Check(f.UpdateJumpList(),"taskbar shortcuts");
+
+                f.StartRemote(System.Net.IPAddress.Loopback);
+                var r=f.remote;var root="http://"+r.host;
+                using(var client=new System.Net.Http.HttpClient()){
+                    Func<string,string,string,string,Task<int>> send=async (path,body,host,origin)=>{
+                        using(var message=new System.Net.Http.HttpRequestMessage(body==null?System.Net.Http.HttpMethod.Get:System.Net.Http.HttpMethod.Post,root+path)){
+                            if(body!=null)message.Content=new System.Net.Http.StringContent(body);
+                            if(host!=null)message.Headers.Host=host;
+                            if(origin!=null)message.Headers.Add("Origin",origin);
+                            using(var reply=await client.SendAsync(message))return (int)reply.StatusCode;
+                        }
+                    };
+                    var page=await client.GetStringAsync(root+"/");
+                    Check(page.Contains("Furrow remote") && !page.Contains(r.code),"phone page has no code in it");
+                    var good=Signed(r,"0123456789abcdef",1,"state");
+                    Check(await send("/do",good,null,null)==200,"signed remote request");
+                    Check(await send("/do",good,null,null)==403,"a repeated request is refused");
+                    Check(await send("/do","0123456789abcdef|2|toggle|"+new string('0',64),null,null)==403 && await send("/do",Signed(r,"0123456789abcdef",3,"close"),null,null)==403,"unsigned and unknown commands are refused");
+                    Check(await send("/do",Signed(r,"0123456789abcdef",4,"state"),"evil.example",null)==403 && await send("/do",Signed(r,"0123456789abcdef",5,"state"),null,"http://evil.example")==403 &&
+                        await send("/settings",null,null,null)==404,"other sites and paths are refused");
+                    InspectDialog(f,"Furrow   /   Phone remote","PhoneRemote",f.ShowRemote);
+                    f.StopRemote();bool closed=false;
+                    try{await send("/",null,null,null);}catch(System.Net.Http.HttpRequestException){closed=true;}
+                    Check(closed && f.remote==null,"the remote stops");
+                }
+                f.CloseDownloads();
+                Check(await Task.Run(()=>HandOver(f.PipeName,"format")) && f.openCommand==null,"unknown launch commands are ignored");
+                await Task.Delay(300);
+                Check(await Task.Run(()=>HandOver(f.PipeName,"downloads")),"hand a taskbar shortcut to the open window");
+                await Until(()=>f.downloadPanel!=null && f.openCommand==null && !f.working && f.shelf!="","the Downloads shortcut opens Downloads");
+                f.RenderLibrary();
+            }
             static async Task PlayerExtras(Furrow f,Download d){
                 var core=f.localView.CoreWebView2;d=f.ReadRecord(f.RecordFile(d));
                 Check(d.extras==ExtrasDone && d.markers.Length==2 && f.LocalSubtitles(d).Single().language=="en","subtitles and skip points saved with a download");
@@ -576,7 +693,22 @@ namespace Furrow.SiloDev
                 await core.ExecuteScriptAsync("v.pause();setRate(1.5)");
                 await Until(()=>f.desktopPrefs.offlineRate==1.5 && f.desktopPrefs.subtitleLanguage=="en","speed and subtitle language are remembered");
                 Check(await core.ExecuteScriptAsync("v.playbackRate===1.5&&v.preservesPitch")=="true" && f.LocalSource(d).Contains("\"pick\":0"),"the next title uses the same choices");
-                await core.ExecuteScriptAsync("setRate(1);setSubs(-1);v.currentTime=0;v.muted=false");
+                await core.ExecuteScriptAsync("setLook(2,0);setDelay(.5)");
+                await Until(()=>f.desktopPrefs.subtitleLook=="2,0" && f.ReadRecord(f.RecordFile(d)).subtitleDelay==.5,"subtitle size, position and timing are remembered");
+                Check(await core.ExecuteScriptAsync("text.cues[0].startTime===1&&navigator.mediaSession.metadata.title.includes('S1 E1')")=="true","subtitle timing and media controls title");
+                Check(f.LocalSource(d).Contains("\"look\":[2,0]") && f.LocalSource(f.ReadRecord(f.RecordFile(d))).Contains("\"delay\":0.5"),"subtitle choices return with the title");
+                Check(await core.ExecuteScriptAsync("frNight(v,true)")=="\"on\"" && await core.ExecuteScriptAsync("frNight(v,false)")=="\"off\"","night sound can read a saved file");
+                await core.ExecuteScriptAsync("showPeek({clientX:line.getBoundingClientRect().left+line.offsetWidth/2})");
+                await WaitFor(core,"!peek.hidden&&preview.readyState>=2&&preview.currentTime>1");
+                Check(true,"timeline preview for a download");
+                using(var shot=File.Create(Path.Combine(reportDir,"OfflineControls.png")))
+                    await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,shot);
+                await core.ExecuteScriptAsync("peek.hidden=true;v.currentTime=5;v.play()");
+                await Until(()=>f.Viewing.days.Any(x=>x.item==d.item && x.series=="Demo series" && x.seconds>.5),"watching a download counts towards viewing stats");
+                await core.ExecuteScriptAsync("v.pause()");
+                f.SaveViewing();f.viewing=null;
+                Check(f.Viewing.lastItem==d.item && f.Viewing.days.Count>0,"viewing stats persist");
+                await core.ExecuteScriptAsync("setLook(1,1);setDelay(0);setRate(1);setSubs(-1);v.currentTime=0;v.muted=false");
                 await Until(()=>f.desktopPrefs.offlineRate==1 && f.desktopPrefs.subtitleLanguage=="","offline choices reset");
                 await BackupTests(f);
             }
@@ -636,6 +768,8 @@ namespace Furrow.SiloDev
                 Shelf(f,"Download whole season");
                 await Until(()=>!f.working&&!f.Records().Any()&&f.transferStatus.Text.Contains("cancelled"),"cancel stops a season and removes only the incomplete transfer");
                 await QueueTests(f);
+                await AlertTests(f);
+                await WindowsTests(f);
                 // One failure must not end the season, even outside the scheduled hours.
                 f.desktopPrefs.startHour=(DateTime.Now.Hour+3)%24;f.desktopPrefs.endHour=(f.desktopPrefs.startHour+1)%24;
                 await core.ExecuteScriptAsync(@"window.savedStart=frOffline.start;window.failedAdd=false;

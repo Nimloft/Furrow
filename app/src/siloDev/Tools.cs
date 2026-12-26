@@ -36,7 +36,7 @@ namespace Furrow.SiloDev
             var core=web.CoreWebView2;
             if(core==null)return;
             if(Math.Abs(web.ZoomFactor-zoom/100.0)>.001)web.ZoomFactor=zoom/100.0;
-            string key=Palette.Name+"|"+Palette.Primary+"|"+themed+"|"+reduceMotion+"|"+highlight+"|"+desktopPrefs.compact+"|"+desktopPrefs.standardStreaming;
+            string key=Palette.Name+"|"+Palette.Primary+"|"+themed+"|"+reduceMotion+"|"+highlight+"|"+desktopPrefs.compact+"|"+desktopPrefs.standardStreaming+"|"+HdrReady;
             if(key==styleKey)return;
             styleKey=key;
             int revision=++styleRevision;
@@ -53,7 +53,7 @@ namespace Furrow.SiloDev
                 const revision="+revision+@";
                 if((window.frRevision||0)>=revision)return;
                 window.frRevision=revision;
-                window.frPreferHdrHls="+(desktopPrefs.standardStreaming?"false":"true")+@";
+                window.frPreferHdrHls="+(desktopPrefs.standardStreaming?"false":"true")+";window.frAutoHdr="+(HdrReady?"true":"false")+@";
                 function apply(){
                     if(window.frRevision!==revision)return;
                     const root=document.documentElement;
@@ -269,6 +269,8 @@ namespace Furrow.SiloDev
             if(watchPage!=null&&localView==null)
                 menu.Items.Add("Silo subtitles and search",null,delegate{WebAction("subtitle-search");});
             if (watchPage != null) menu.Items.Add("What did they say?    "+Hint(Keys.F6),null,delegate{PlayerAction("replay");});
+            menu.Items.Add("Phone remote"+(remote==null?"":"   ·   On"),null,delegate{BeginInvoke(new Action(ShowRemote));});
+            menu.Items.Add("Viewing stats",null,delegate{BeginInvoke(new Action(ShowViewing));});
             var sleep=new ToolStripMenuItem(SleepLabel+"    "+Hint(Keys.Control|Keys.Shift|Keys.S));
             SleepChoices(sleep.DropDownItems);
             menu.Items.Add(sleep);

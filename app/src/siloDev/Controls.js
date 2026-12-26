@@ -67,6 +67,7 @@
     }
     if(action==='surf'||action==='surf-back')return window.frSurf?.(action==='surf'?1:-1);
     if(action==='replay'&&v)return replay(v);
+    if(action==='now')return announce(key);
     if(action==='state')return v && v.readyState && Number.isFinite(v.duration) && !v.ended?
       [v.currentTime,v.duration,+v.paused,+!!next()]:null;
     if(action==='type'){
@@ -127,6 +128,16 @@
       case 'subs':hook('subtitles','button[aria-label^="Subtitles" i]')?.click();break;
     }
   };
+  // Name the title in Windows media controls, unless Silo already does.
+  let named=null;
+  function announce(info){
+    const media=navigator.mediaSession;
+    if(!media||media.metadata&&media.metadata!==named)return;
+    named=media.metadata=new MediaMetadata({title:info.title||'Furrow',artist:info.artist||'',
+      artwork:info.art?[{src:'data:image/jpeg;base64,'+info.art,sizes:'80x120',type:'image/jpeg'}]:[]});
+    for(const [name,action] of [['seekbackward','rewind'],['seekforward','forward']])
+      try{media.setActionHandler(name,()=>window.frControl(action))}catch{/* Unsupported here. */}
+  }
   let dialogue;
   function replay(v){
     if(!v.currentTime)return;

@@ -5,8 +5,20 @@
   const request=window.fetch.bind(window);
   const versions=new Map(),attempts=new Set();
   let probe,epoch=0;
+  // Automatic HDR: hold the start of an HDR title until the display has switched, then
+  // load the page again so Silo measures the display afresh. No session exists yet.
+  const hdrFiles=new Map(),bright=matchMedia('(dynamic-range: high)');
+  const hdr=window.frHdr={wanted:false,release:()=>{}};
+  let refusedHdr=false;
+  function displaySwitch(){
+    return new Promise(resolve=>{
+      const done=value=>{clearTimeout(limit);bright.removeEventListener('change',check);hdr.wanted=false;resolve(value)};
+      const check=()=>{if(bright.matches)done(true)},limit=setTimeout(()=>done(false),6000);
+      bright.addEventListener('change',check);hdr.release=()=>done(false);hdr.wanted=true;
+    });
+  }
   addEventListener('furrow-profile-leaving',()=>{
-    versions.clear();attempts.clear();epoch++;
+    versions.clear();attempts.clear();hdrFiles.clear();epoch++;
   });
   const remember=(collection,key,value)=>{
     if(collection.size>=128)collection.delete(collection.keys().next().value);
@@ -48,18 +60,28 @@
     const url=new URL(input instanceof Request?input.url:input,location.href);
     const method=(init?.method||input.method||'GET').toUpperCase();
     if(url.origin===location.origin && url.pathname.includes('/api/v2/')){
-      if(window.frPreferHdrHls && method==='GET' && /\/api\/v2\/watch\/[^/]+$/.test(url.pathname)){
+      if((window.frPreferHdrHls||window.frAutoHdr) && method==='GET' && /\/api\/v2\/watch\/[^/]+$/.test(url.pathname)){
         const generation=epoch,response=await request(input,init);
         if(response.ok)try{
           const data=await response.clone().json();
           if(epoch===generation && Array.isArray(data.versions)){
-            for(const v of data.versions)if(v?.file_id!=null)
+            for(const v of data.versions)if(v?.file_id!=null){
+              remember(hdrFiles,String(v.file_id),!!v.hdr);
               remember(versions,String(v.file_id),!!v.hdr && /^(2160p|4k|uhd)$/i.test(v.resolution) && /^(hevc|h265|h\.265)$/i.test(v.codec_video));
+            }
           }
         }catch{/* Unknown metadata leaves Silo's normal negotiation intact. */}
         return response;
       }
       if(method==='POST' && !url.search && /\/api\/v2\/playback\/(?:start|[^/]+\/replan)$/.test(url.pathname)){
+        if(window.frAutoHdr && !refusedHdr && !bright.matches && url.pathname.endsWith('/start') && !window.frHooks?.party?.()){
+          let file;try{file=String(JSON.parse(init.body).file_id)}catch{/* Not a normal start. */}
+          if(hdrFiles.get(file)){
+            const generation=epoch;
+            if(await displaySwitch()&&epoch===generation&&!init.signal?.aborted){location.reload();return new Promise(()=>{})}
+            refusedHdr=true;
+          }
+        }
         try{init=await prepare(init,url.pathname.endsWith('/start'))}catch{/* pass through */}
       }
     }

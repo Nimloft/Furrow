@@ -92,6 +92,13 @@ namespace Furrow.SiloDev {
                         command("Cinema automation",()=>launch(RoutineSettings));
                         toggle("Prefer segmented streaming for 4K HDR",!prefs.standardStreaming,v=>{prefs.standardStreaming=!v;ApplyOptions(false);});
                         note("Uses HLS on compatible PCs to avoid interrupted HEVC streams. Reopen the title after changing this setting.");
+                        toggle("Turn on Windows HDR for HDR titles",prefs.autoHdr,v=>{prefs.autoHdr=v;ApplyOptions(false);});
+                        note(displays().Any(x=>x.hdr)?"Furrow switches HDR back off after playback. The screen can go black for a moment.":"No connected screen reports HDR support.");
+                        toggle("Night sound",prefs.night,v=>{prefs.night=v;nightBlocked=false;nightNoticed=null;});
+                        note("Lifts speech and softens loud scenes. Sound plays in stereo while this is on.");
+                        var screens=displays().Where(x=>x.path!="").ToList();
+                        options("Fullscreen on",new[]{"The screen Furrow is on"}.Concat(screens.Select(x=>x.name)).ToArray(),screens.FindIndex(x=>x.path==prefs.screen)+1,
+                            i=>prefs.screen=i==0?null:screens[i-1].path);
                         toggle("Autoplay downloaded episodes",prefs.autoplay,v=>prefs.autoplay=v);
                         toggle("Open the mini player when switching apps",prefs.autoMini,v=>prefs.autoMini=v);
                         toggle("Snap the mini player to screen edges",prefs.snap,v=>prefs.snap=v);
@@ -112,6 +119,11 @@ namespace Furrow.SiloDev {
                             prefs.resumeVideo=v;if(v){prefs.restorePage=true;dialog.BeginInvoke(new Action(()=>select(page)));}
                         });
                         note("Playback restoration needs page restoration. Silo controls the resume position. Party links are excluded.");
+                        command("Phone remote"+(remote==null?"":"     On"),()=>launch(ShowRemote));
+                        note("Scan a code to control Furrow from a phone on the same Wi-Fi. It stays off until you open it and stops when Furrow closes.");
+                        command("Viewing stats",()=>launch(ShowViewing));
+                        toggle("Keep viewing stats on this PC",!prefs.noViewing,v=>{prefs.noViewing=!v;UpdateJumpList();});
+                        note("Hours watched, top shows and top films. Nothing is sent anywhere. This also adds Continue to the taskbar menu.");
                         command("Save a backup",()=>launch(SaveBackup));
                         command("Restore a backup",()=>launch(OpenBackup));
                         note("A backup holds settings, server addresses and the open profile's moments. Sign-ins and downloads stay on this PC.");
@@ -160,6 +172,7 @@ namespace Furrow.SiloDev {
                         var rates=new[]{0,256,512,1024,2048,4096,8192,16384};
                         options("Download limit",rates.Select(r=>r==0?"Unlimited":r<1024?r+" KiB/s":r/1024+" MiB/s").ToArray(),
                             Array.IndexOf(rates,prefs.limitKiB),i=>prefs.limitKiB=rates[i]);
+                        toggle("Keep the PC awake during downloads",!prefs.allowSleep,v=>prefs.allowSleep=!v);
                         options("Season and Smart quality",QualityNames,prefs.quality,i=>prefs.quality=i);
                         note("Used for whole seasons and Smart Downloads. If a title has no file at that quality, Furrow takes the next lower one.");
                         note("Saved in "+DownloadRoot);

@@ -35,6 +35,14 @@ namespace Furrow.SiloDev
             public int busyEnd {get;set;}
             public bool homeDownloads {get;set;}
             public int quality {get;set;}
+            public bool night {get;set;}
+            public bool autoHdr {get;set;}
+            // Monitor path for fullscreen, or null for the screen Furrow is on.
+            public string screen {get;set;}
+            public bool allowSleep {get;set;}
+            public bool noViewing {get;set;}
+            // Subtitle size and position in the offline player.
+            public string subtitleLook {get;set;}
             public double offlineRate {get;set;}
             public string subtitleLanguage {get;set;}
             public bool subtitleForced {get;set;}
@@ -92,6 +100,8 @@ namespace Furrow.SiloDev
                 prefs.busyStart=Math.Max(0,Math.Min(23,prefs.busyStart));prefs.busyEnd=Math.Max(0,Math.Min(23,prefs.busyEnd));
                 prefs.startHour=Math.Max(0,Math.Min(23,prefs.startHour));prefs.endHour=Math.Max(0,Math.Min(23,prefs.endHour));
                 prefs.quality=Math.Max(0,Math.Min(Qualities.Length-1,prefs.quality));
+                if(prefs.subtitleLook!=null && !System.Text.RegularExpressions.Regex.IsMatch(prefs.subtitleLook,@"\A[0-3],[0-2]\z"))prefs.subtitleLook=null;
+                if(prefs.screen!=null && prefs.screen.Length>260)prefs.screen=null;
                 if(!(prefs.offlineRate>=.75 && prefs.offlineRate<=2))prefs.offlineRate=0;
         }
         void SaveDesktopPreferences(){

@@ -92,7 +92,7 @@ namespace Furrow.SiloDev {
                 StyleMenu(menu);
                 trayIcon=new NotifyIcon{Text=AppName,ContextMenuStrip=menu};
                 trayIcon.DoubleClick+=delegate{ReturnFromTray();};
-                trayIcon.BalloonTipClicked+=delegate{ReturnFromTray();};
+                trayIcon.BalloonTipClicked+=delegate{OpenAlert();};
             }
             trayIcon.Icon=Icon;
             trayIcon.Visible=desktopPrefs.tray || desktopPrefs.alerts || trayHidden;
@@ -108,6 +108,7 @@ namespace Furrow.SiloDev {
             Activate();
         }
         void Alert(string text){
+            alertItem=null;
             if(!desktopPrefs.alerts || trayIcon==null || IsDisposed || Disposing)return;
 #if SMOKE
             lastAlert=text;
@@ -152,6 +153,7 @@ namespace Furrow.SiloDev {
                     BeginInvoke(new Action(()=>{if(WindowState==FormWindowState.Minimized)MinimiseToTray();}));
             };
             Shown+=delegate{
+                RecoverHdr();ListenForCommands();
                 ConfigureTray();
                 if(!ApplyMediaKeys())Text=AppName+" | Global shortcuts unavailable";
                 desktopTimer.Start();
@@ -161,6 +163,7 @@ namespace Furrow.SiloDev {
             FormClosing+=delegate{SaveSession();};
             FormClosed+=delegate{
                 desktopTimer.Dispose();ReleaseMediaKeys();
+                RestoreHdr();StopRemote();SaveViewing();
                 if(trayIcon!=null){trayIcon.Visible=false;trayIcon.ContextMenuStrip.Dispose();trayIcon.Dispose();}
             };
             desktopTimer.Tick+=delegate{
@@ -174,14 +177,16 @@ namespace Furrow.SiloDev {
                         miniBar.BringToFront();
                     }else miniBar.Hide();
                 }
-                if(++desktopTicks%5!=0)return;
+                if(++desktopTicks%2==0)HdrTick();
+                if(desktopTicks%5!=0)return;
+                PowerTick();OpenTick();
                 if(stats.Visible)RefreshStats();
                 if(desktopTicks%25==0){
                     if(desktopPrefs.theme=="Windows"){
                         var old=Palette;SelectTheme();
                         if(old.Name!=Palette.Name)ApplyOptions(false);
                     }
-                    RunDueQueue();
+                    RunDueQueue();CheckEpisodes();
                 }
             };
         }

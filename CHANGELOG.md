@@ -31,6 +31,21 @@
 - **Previously On** keeps a recap for each show you watch, up to 40.
 - Export saved moments to a file and import them on another PC or after a reset.
 
+- The offline player has new controls. Point at the timeline for a small preview picture, and see where the intro and credits are.
+- Set subtitle size, position and timing under **Options**. Press **G** or **H** to move subtitles by a quarter of a second. Timing is saved for each title.
+- The PC stays awake while files download. **Sleep this PC when downloads finish** gives a one minute warning first.
+- **Tell me about new episodes** sends a Windows notification for a show and can add new episodes to the queue. Furrow checks once an hour while open.
+
+### Picture, sound and Windows
+
+- **Turn on Windows HDR for HDR titles** switches HDR on before playback and off afterwards. It is off by default.
+- **Night sound** lifts speech and softens loud scenes. It plays in stereo and leaves streams alone if it cannot process their sound.
+- **Fullscreen on** picks the screen Furrow uses for fullscreen, such as a TV.
+- Windows volume and lock screen controls show the title and artwork.
+- Right-click Furrow on the taskbar to continue the last title or open Downloads or Plan.
+- **Phone remote** controls Furrow from a phone on the same Wi-Fi. Scan the code to connect. It is off until you open it, stops with Furrow and uses a new code each time.
+- **Viewing stats** shows hours watched, top shows and top films for the month, the year or all time. It stays on your PC and you can turn it off or delete it.
+
 ### Backup and test report
 
 - **F2 → Desktop → Save a backup** keeps settings, shortcuts, server addresses and the open profile’s moments in one file. Sign-ins and downloads are not included.

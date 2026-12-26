@@ -90,6 +90,8 @@ You can play saved titles, add to the queue and reorder it while a title downloa
 
 - **Subtitles** saved with a title appear in the list at the top right. Press **C** to change them, or **Y** on a gamepad. Furrow saves up to 12 text tracks (SRT, WebVTT and ASS as plain text). Image subtitles such as PGS are not supported.
 - **Skip intro**, **Skip recap** and **Skip credits** appear when Silo has the times. Press **S**, or **A** on a gamepad. When credits run to the end and autoplay is on, the button opens the next episode.
+- **Options** sets subtitle size, position and timing, and Night sound. Press **G** to show subtitles earlier, **H** for later and **N** for Night sound.
+- Point at the timeline to preview a scene. Lighter sections mark the intro and credits. Press **Space** to pause, the arrow keys to seek and change volume, **M** to mute and **F** for fullscreen.
 - **Speed** runs from 0.75× to 2× with natural pitch. Press **<** or **>**. Furrow remembers the speed and subtitle language.
 
 Titles downloaded with an earlier version get subtitles and skip points the next time Downloads refreshes while signed in.
@@ -128,6 +130,28 @@ Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file 
 - Furrow checks for updates at launch and once a day, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → About → Check for updates**.
 
 [Full changelog](https://github.com/Nimloft/Furrow/blob/v1.1.0/CHANGELOG.md)
+
+### Picture, sound and screens
+
+These options are in **F2 → Playback**.
+
+- **Turn on Windows HDR for HDR titles** works on a screen that Windows lists as HDR capable. The screen can go black for a moment. HDR stays on between episodes and turns off about five seconds after you leave the player. If HDR was already on, Furrow leaves it on. After a crash Furrow turns HDR off the next time it starts.
+- **Night sound** lifts speech and softens loud scenes, in stereo. Some streams come from a host that does not let Furrow process the sound. They play normally and the title bar says so.
+- **Fullscreen on** picks a screen. If it is not connected, Furrow uses the screen it is on.
+
+### Phone remote
+
+Open **F2 → Desktop → Phone remote** and scan the code with your phone. Both devices need the same Wi-Fi. If Windows asks, allow Furrow on private networks.
+
+The remote is off until you open it. It stops when you choose **Turn off** or close Furrow, and each start has a new code. Anyone with the code can press the remote's buttons, so share it only with people you trust. Requests are signed with the code, which is never sent over the network. The connection is not encrypted, so the title and position could be read by someone else on the same network. The remote cannot open files, settings or your Silo session.
+
+### New episode alerts
+
+Open an episode, press **Ctrl+D** and choose **Tell me about new episodes**. Furrow checks once an hour while it is open and you are not watching. In **Smart Downloads** you can stop alerts or turn on **Download new episodes**.
+
+### Viewing stats
+
+**F2 → Desktop → Viewing stats** counts time spent playing in Furrow, online and offline. The numbers start with this version and stay on this PC. Turn off **Keep viewing stats on this PC** to stop, or choose **Delete these stats**.
 
 ### Backup and test report
 
