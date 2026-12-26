@@ -34,6 +34,9 @@ namespace Furrow.SiloDev
         }
 
         internal static void Log(string message){
+#if SMOKE
+            Console.WriteLine("LOG "+message);
+#endif
             try{
                 lock(logLock){
                     Directory.CreateDirectory(logFolder);

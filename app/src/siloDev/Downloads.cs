@@ -1099,7 +1099,7 @@ namespace Furrow.SiloDev
                 core.NavigateToString(Resource("LocalPlayer",false).Replace("@BASE@",Palette.Base).Replace("@PANEL@",Palette.Panel)
                     .Replace("@TEXT@",Palette.Text).Replace("@KEY@",Palette.Primary).Replace("@NIGHT@",Resource("Night",false)).Replace("@LOAD@",LocalSource(d)));
                 view.Focus();
-            }catch(Exception ex){if(localView==view){CloseLocal(false);RenderLibrary();Notice("Could not open download.");Log(ex.GetType().Name);}}
+            }catch(Exception ex){if(localView==view){CloseLocal(false);RenderLibrary();Notice("Could not open download.");Log("Offline player: "+ex);}}
         }
         void LocalAction(string action){
             var view=localView;
