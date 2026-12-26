@@ -32,6 +32,10 @@ namespace Furrow.SiloDev
             public int? episode {get;set;}
             public bool createdHere {get;set;}
             public string version {get;set;}
+            // Attempts to save subtitles and skip points, or ExtrasDone.
+            public int extras {get;set;}
+            public Marker[] markers {get;set;}
+            public List<SavedSubtitle> subtitles {get;set;}
             public bool ready {get;set;}
             public string status {get;set;}
         }
@@ -42,6 +46,10 @@ namespace Furrow.SiloDev
             public bool done {get;set;}
             public bool waiting {get;set;}
             public bool resume {get;set;}
+            public string device {get;set;}
+            public string cues {get;set;}
+            public Marker[] markers {get;set;}
+            public SavedSubtitle[] subtitles {get;set;}
             public string validator {get;set;}
             public long size {get;set;}
             public int revision {get;set;}
@@ -129,10 +137,11 @@ namespace Furrow.SiloDev
             if(!int.TryParse(await web.ExecuteScriptAsync(script),out ticket))throw new Exception("Downloads are unavailable on this page.");
             return ticket;
         }
-        async Task<string> Receive(int ticket){
+        Task<string> Receive(int ticket){return Receive(web,ticket);}
+        async Task<string> Receive(Microsoft.Web.WebView2.WinForms.WebView2 source,int ticket){
             var end=DateTime.UtcNow.AddSeconds(60);
             while(!IsDisposed && !pausedTransfer && DateTime.UtcNow<end){
-                var result=await web.ExecuteScriptAsync("window.frOffline?.read("+ticket+")");
+                var result=await source.ExecuteScriptAsync("window.frOffline?.read("+ticket+")");
                 if(result=="null")throw new Exception("Page changed. Resume from Downloads.");
                 if(result!="false"){
                     if(result.StartsWith("{\"error\""))throw new Exception(json.Deserialize<Reply>(result).error);
@@ -166,11 +175,11 @@ namespace Furrow.SiloDev
             if(reply.error!=null)throw new Exception(reply.error);
             return reply;
         }
-        async Task<string> AskPage(Microsoft.Web.WebView2.WinForms.WebView2 view,string scope,string op,object args,Func<bool> stop=null){
+        async Task<string> AskPage(Microsoft.Web.WebView2.WinForms.WebView2 view,string scope,string op,object args,Func<bool> stop=null,int seconds=60){
             var script="window.frOffline.ask("+json.Serialize(op)+",Object.assign("+json.Serialize(args)+",{scope:"+json.Serialize(scope)+"}))";
             int ticket;
             if(!int.TryParse(await view.ExecuteScriptAsync(script),out ticket))throw new Exception("Downloads are unavailable on this page.");
-            var end=DateTime.UtcNow.AddSeconds(60);
+            var end=DateTime.UtcNow.AddSeconds(seconds);
             while(!IsDisposed && DateTime.UtcNow<end){
                 if(stop!=null && stop())throw new TimeoutException("Not measured yet");
                 var result=await view.ExecuteScriptAsync("window.frOffline?.answer("+ticket+")");
@@ -195,6 +204,25 @@ namespace Furrow.SiloDev
         long receivedBytes;
         Control activeMeter;
         async Task Transfer(Download d){
+            var route=DownloadRoute();
+            if(route!=null){
+                bool failed=false;
+                try{
+                    await UseRoute(route,()=>pausedTransfer,async (view,scope)=>{
+                        if(json.Deserialize<string[]>(scope)[2]!=json.Deserialize<string[]>(ownerKey)[2])throw new Exception("Another profile is selected there.");
+                        await TransferFrom(d,view,scope);return true;});
+                    return;
+                }catch(Exception e){
+                    if(pausedTransfer || IsDisposed || d.ready)throw;
+                    // The partial file stays, so the usual address continues from there.
+                    failed=true;Log("Download continues on the usual address: "+e.Message);
+                }
+                // Playback can still use that address.
+                if(failed)downloadAvoid[route.AbsoluteUri]=DateTime.UtcNow.AddMinutes(30);
+            }
+            await TransferFrom(d,null,null);
+        }
+        async Task TransferFrom(Download d,Microsoft.Web.WebView2.WinForms.WebView2 elsewhere,string elsewhereScope){
             travelResults.Remove(d.id);
             transfer=d;
             var path=MediaFile(d);
@@ -204,13 +232,21 @@ namespace Furrow.SiloDev
             int ticket;
             Reply meta;
             for(;;){
-                ticket=await BeginRequest("begin",new {d.id,d.file,start,d.validator,limit=desktopPrefs.limitKiB});
+                ticket=await BeginRequest("begin",new {d.id,d.file,start,d.validator,limit=desktopPrefs.limitKiB,elsewhere=elsewhere!=null});
                 meta=json.Deserialize<Reply>(await Receive(ticket));
                 if(!meta.waiting)break;
                 await Task.Delay(3000);
                 if(pausedTransfer)throw new Exception("Paused.");
             }
-            d.size=meta.size;d.validator=meta.validator;d.revision=meta.revision;
+            d.revision=meta.revision;
+            var source=elsewhere??web;
+            if(elsewhere!=null){
+                var args=new {d.id,start,d.validator,limit=desktopPrefs.limitKiB,meta.device,scope=elsewhereScope};
+                if(!int.TryParse(await elsewhere.ExecuteScriptAsync("window.frOffline.start('fetch',"+json.Serialize(args)+")"),out ticket))throw new Exception("The other address is unavailable.");
+                meta=json.Deserialize<Reply>(await Receive(elsewhere,ticket));
+                if(meta.size<=0)throw new Exception("The other address did not give a file size.");
+            }
+            d.size=meta.size;d.validator=meta.validator;
             if(!meta.resume)start=0;
             long allowance=d.smart==null?long.MaxValue:SmartFree(d.id);
             if(d.size>allowance || start>allowance)throw new Exception("Smart Downloads storage limit reached.");
@@ -220,7 +256,7 @@ namespace Furrow.SiloDev
                 SaveRecord(d);
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 for(;;){
-                    var raw=await Receive(ticket);
+                    var raw=await Receive(source,ticket);
                     // Decode off the UI thread while the page reads the next block.
                     var block=await Task.Run(()=>DecodeBlock(raw));
                     if(pausedTransfer)throw new OperationCanceledException("Paused.");
@@ -271,8 +307,8 @@ namespace Furrow.SiloDev
             int left=ReadQueue().files.Count(f=>f.batch!=null);
             Notice(left==0?"Season available offline.":left+(left==1?" episode":" episodes")+" did not download. Furrow will try again.");
         }
-        async Task QueueMovie(string item,string series=null,string file=null){
-            var d=json.Deserialize<Download>(await Receive(await BeginRequest("add",new {item,file})));
+        async Task QueueMovie(string item,string series=null,string file=null,string quality=null){
+            var d=json.Deserialize<Download>(await Receive(await BeginRequest("add",new {item,file,quality})));
             if(string.IsNullOrEmpty(d.id)||string.IsNullOrEmpty(d.file))throw new Exception("Missing download receipt.");
             var existing=Records().FirstOrDefault(x=>x.id==d.id);
             d.smart=series;
@@ -283,10 +319,11 @@ namespace Furrow.SiloDev
                 existing.cover=d.cover??existing.cover;
                 existing.version=d.version??existing.version;
                 existing.series=d.series;existing.season=d.season;existing.episode=d.episode;
-                d=existing;d.ready=false;
+                d=existing;d.ready=false;d.extras=0;
             }
             SaveRecord(d);
             await Transfer(d);
+            await SaveExtras(d);
         }
         async Task Reconcile(){
             var rows=Records().ToList();
@@ -371,6 +408,7 @@ namespace Furrow.SiloDev
         }
         async Task RefreshDownloads(){
             await Reconcile();
+            await SaveMissingExtras();
             if(ownerKey=="" || pausedTransfer)return;
             var config=ReadSmart();
             if(config.paused || config.shows.Count==0)return;
@@ -396,7 +434,7 @@ namespace Furrow.SiloDev
                 foreach(var show in config.shows){
                     if(pausedTransfer)return;
                     Notice("Checking  ·  "+show.title);
-                    var plan=await Request("smart",new {show.item});
+                    var plan=await Request("smart",new {show.item,quality=Quality});
                     if(plan.series!=show.series)continue;
                     foreach(var d in Records().Where(x=>x.smart==show.series && x.updated==null && plan.watched.Contains(x.item) &&
                         !(localView!=null && localItem==x.item)).ToList()){
@@ -411,7 +449,7 @@ namespace Furrow.SiloDev
                         if(plan.sizes[i]>SmartFree(saved==null?null:saved.id)){
                             Notice("Smart Downloads storage limit reached. Increase the limit or remove a download.");return;
                         }
-                        await QueueMovie(item,show.series);
+                        await QueueMovie(item,show.series,null,Quality);
                     }
                 }
                 Notice("Smart Downloads up to date.");
@@ -914,6 +952,7 @@ namespace Furrow.SiloDev
             if(ownerKey!="" && d.status!="unavailable" && (d.smart==null || d.createdHere))await Request("remove",new {d.id});
             File.Delete(MediaFile(d));
             File.Delete(MediaFile(d)+".part");
+            DeleteExtras(d);
             File.Delete(RecordFile(d));
             Notice("Download removed.");
         }
@@ -962,12 +1001,8 @@ namespace Furrow.SiloDev
                         var result=TravelProblem(d);
                         if(result==null){
                             pending=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                            core.NavigateToString(@"<!doctype html><video muted preload=auto></video><script>
-                                const v=document.querySelector('video'),send=x=>chrome.webview.postMessage('"+travelResults.Count+@":'+x);
-                                v.onloadeddata=()=>send(v.videoWidth?'Video ready':'No video track');
-                                v.onerror=()=>send('Cannot play locally');
-                                v.src='https://offline.furrow.invalid/"+Hash(d.id)+@".mkv';
-                            </script>");
+                            core.NavigateToString(Resource("LocalPlayer",false).Replace("@BASE@",Palette.Base).Replace("@PANEL@",Palette.Panel)
+                    .Replace("@TEXT@",Palette.Text).Replace("@LOAD@",LocalSource(d)));
                             var completed=await Task.WhenAny(pending.Task,Task.Delay(10000));
                             if(view.IsDisposed)return;
                             result=completed==pending.Task?await pending.Task:"Check timed out";
@@ -992,10 +1027,6 @@ namespace Furrow.SiloDev
             var prefix=match.Groups[1].Value+(number+1)+" · ";
             var matches=candidates.Where(d=>d.title!=null && d.title.StartsWith(prefix,StringComparison.Ordinal)).Take(2).ToArray();
             return matches.Length==1?matches[0]:null;
-        }
-        string LocalSource(Download d){
-            var resume=d.duration>0&&d.seconds>=d.duration-1?0:d.seconds;
-            return "loadEpisode('https://offline.furrow.invalid/"+Hash(d.id)+".mkv',"+json.Serialize(resume)+")";
         }
         async void PlayLocal(Download d){
             if(localView!=null || relocating || travelProbe!=null || (working && transfer==null))return;
@@ -1039,10 +1070,11 @@ namespace Furrow.SiloDev
                         }
                     }));return;}
                     if(message=="error"){CloseLocal(false);RenderLibrary();Notice("WebView2 cannot play this file. Use Silo online for server conversion.");return;}
+                    if(LocalChoice(d,message))return;
                     var values=json.Deserialize<double[]>(message);
                     if(values==null||values.Length!=3||values[1]<=0)return;
                     d.seconds=values[0];d.duration=values[1];d.updated=DateTime.UtcNow.ToString("o");
-                    if(offlineSleep && episodesLeft>0)Countdown(d.duration-d.seconds);
+                    if(offlineSleep && episodesLeft>0)Countdown((d.duration-d.seconds)/(desktopPrefs.offlineRate>0?desktopPrefs.offlineRate:1));
                     ShowProgress(d.seconds,d.duration,values[2]==1,false);
                     if((DateTime.UtcNow-lastSave).TotalSeconds>=5){SaveLocal(d);lastSave=DateTime.UtcNow;}
                 };
@@ -1082,7 +1114,7 @@ namespace Furrow.SiloDev
         void LocalAction(string action){
             var view=localView;
             if(view==null||view.CoreWebView2==null)return;
-            var script=action=="toggle"?"v.paused?v.play():v.pause()":action=="rewind"||action=="left"?"v.currentTime-=10":
+            var script=action=="accept"?"accept()":action=="subs"?"cycleSubs()":action=="toggle"?"v.paused?v.play():v.pause()":action=="rewind"||action=="left"?"v.currentTime-=10":
                 action=="forward"||action=="next"||action=="right"?"v.currentTime+=10":
                 action=="louder"||action=="quieter"?"v.volume=Math.max(0,Math.min(1,v.volume"+(action=="louder"?"+":"-")+".05));v.muted=false":"";
             if(script!="")view.ExecuteScriptAsync(script);

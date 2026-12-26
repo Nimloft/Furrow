@@ -310,7 +310,7 @@ namespace Furrow.SiloDev
 #endif
             var help = new ToolStripMenuItem("Troubleshooting");
             help.DropDownItems.Add("Integration health", null, delegate { ShowIntegrationHealth(); });
-            help.DropDownItems.Add("Copy diagnostics", null, delegate { CopyDiagnostics(); });
+            help.DropDownItems.Add("Copy test report", null, delegate { CopyDiagnostics(); });
             help.DropDownItems.Add("Open log folder", null, delegate { OpenLogFolder(); });
             menu.Items.Add(help);
             StyleMenu(menu);

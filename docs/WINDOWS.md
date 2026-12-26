@@ -25,6 +25,16 @@ Furrow uses Silo's own speed test, up to 20 MB for each address, while you brows
 
 After playback Furrow returns to your usual address, where downloads and moments are kept. The next episode stays on the address already playing. Watch Party, channels, recap replays and titles with an automatic Intermission timer also stay on the usual address. **Ctrl+Shift+I** shows which address is playing.
 
+If a stream keeps buffering, Furrow offers another included address for 30 seconds. Accept to continue there from the same position. Furrow then leaves the slow address alone for 30 minutes.
+
+Each address in **F2 → Servers** shows its recent speeds and has three choices:
+
+- **Choose automatically** compares speeds.
+- **Always play from here** uses that address whenever it works.
+- **Avoid during busy hours** leaves it out between the hours you set, 18:00 to 23:00 at first.
+
+**Download from the fastest address too** is on by default. Your usual address still keeps the download list. If the faster address fails, the download continues from the usual one.
+
 ### Omega routes
 
 On detected Omega servers choose **Menu → Compare speeds** or **Settings → Playback → Connection → Compare speeds** for live route speeds and ping. Use **Shift+F2 → Omega routes and recovery** or **Ctrl+Shift+R** during playback to review saved results. Choose **Select** and confirm to change routes. You may need to sign in again.
@@ -76,6 +86,16 @@ On a title page press **Ctrl+D → Add to queue**, or use **Queue season** on an
 
 You can play saved titles, add to the queue and reorder it while a title downloads. **Choose version** appears on title pages and lists the files Silo offers. Seasons and Smart Downloads use Silo’s first listed version.
 
+### Offline player
+
+- **Subtitles** saved with a title appear in the list at the top right. Press **C** to change them, or **Y** on a gamepad. Furrow saves up to 12 text tracks (SRT, WebVTT and ASS as plain text). Image subtitles such as PGS are not supported.
+- **Skip intro**, **Skip recap** and **Skip credits** appear when Silo has the times. Press **S**, or **A** on a gamepad. When credits run to the end and autoplay is on, the button opens the next episode.
+- **Speed** runs from 0.75× to 2× with natural pitch. Press **<** or **>**. Furrow remembers the speed and subtitle language.
+
+Titles downloaded with an earlier version get subtitles and skip points the next time Downloads refreshes while signed in.
+
+**F2 → Downloads → Season and Smart quality** applies to whole seasons and Smart Downloads. If a title has no file at that quality, Furrow takes the next lower one, or Silo’s first file.
+
 ### Download folder
 
 **F2 → Downloads → Change download folder** moves saved files to a “Furrow Downloads” folder in the location you choose. Pause transfers and stop offline playback first. Furrow copies to another drive before deleting the originals, and you can stop the move at any time. Network paths are not supported. Drives formatted as FAT32 cannot hold files over 4 GB. Keep an external drive connected while you use Downloads.
@@ -108,6 +128,12 @@ Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file 
 - Furrow checks for updates at launch and once a day, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → About → Check for updates**.
 
 [Full changelog](https://github.com/Nimloft/Furrow/blob/v1.1.0/CHANGELOG.md)
+
+### Backup and test report
+
+**F2 → Desktop → Save a backup** writes settings, shortcuts, server addresses and the open profile’s moments to one readable file. It has no sign-ins or downloads. **Restore a backup** replaces the settings and adds the saved servers and moments. This PC’s window position and download folder stay the same. Open your Silo profile first to include moments.
+
+**Copy a test report** copies versions, address speeds, download counts and recent log lines, with server addresses and sign-in details removed. Read it before you share it.
 
 ## Local data
 

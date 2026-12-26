@@ -14,7 +14,7 @@ namespace Furrow.SiloDev
         int repeats,cursorKey;
         TableLayoutPanel keyboard;
         bool upper,symbols;
-        readonly JavaScriptSerializer json=new JavaScriptSerializer();
+        readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=int.MaxValue};
         async void WebAction(string action,string value=null){
             var core=web.CoreWebView2;
             if(core==null || !WebAvailable || !SameOrigin(server,new Uri(core.Source)))return;
@@ -80,7 +80,8 @@ namespace Furrow.SiloDev
         }
         void PadAction(string key){
             if(keyboard!=null){KeyboardAction(key);return;}
-            if(localView!=null){if(key=="back")CloseLocal();else PlayerAction(key=="accept"?"toggle":key);return;}
+            if(localView!=null){if(key=="back")CloseLocal();else PlayerAction(key=="search"?"subs":key);return;}
+            if(stallOffer!=null && stallOffer.Visible && key=="view"){stallOffer.PerformClick();return;}
             if(surface!=null && Controls.GetChildIndex(web)<Controls.GetChildIndex(surface)){
                 if(key=="back"){if(surface==downloadPanel)CloseDownloads();else CloseOmega();}
                 else if(key=="accept"||key=="left"||key=="right"||key=="up"||key=="down")PanelPad(key);

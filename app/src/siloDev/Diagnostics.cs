@@ -151,17 +151,19 @@ namespace Furrow.SiloDev
             using(dialog)dialog.ShowDialog(this);
         }
 
-        async void CopyDiagnostics(){
+        async System.Threading.Tasks.Task<string> TestReport(){
             var text=new StringBuilder();
             text.AppendLine("Furrow "+BuildVersion.ToString(3)+(AppName=="Furrow"?"":" (dev build)"));
             text.AppendLine("Windows "+Environment.OSVersion.Version+(Environment.Is64BitOperatingSystem?" x64":""));
             try{text.AppendLine("WebView2 "+Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString());}
             catch(Exception){text.AppendLine("WebView2 unavailable");}
-            text.AppendLine("Server: "+(server==null?"not set":server.Scheme+(Omega(server)?" · Omega":"")));
+            text.AppendLine("Server: "+(server==null?"not set":server.Scheme+(Omega(server)?" · Omega":""))+" · saved servers "+(desktopPrefs.servers==null?0:desktopPrefs.servers.Count));
             text.AppendLine("Page: "+(web.CoreWebView2==null||server==null?"none":Regex.Replace(ItemlessPath(web.CoreWebView2.Source),@"/[^/]*\d[^/]*","/…")));
             text.AppendLine("Theme: "+(themed?Palette.Name:"Silo")+" · zoom "+zoom+"% · player "+"Silo Web"+
                 (reduceMotion?" · reduce motion":""));
             text.AppendLine("Playback: "+(localView!=null?"offline":watchPage!=null?"web":"idle")+" · downloads "+(working?"running":"idle"));
+            text.AppendLine();text.Append(RouteReport());
+            text.Append(DownloadReport());
             var crashes=CrashReports(home);
             text.AppendLine("WebView2 crash reports: "+crashes.Length+(crashes.Length>0?" · latest "+crashes[0].LastWriteTime.ToString("yyyy-MM-dd HH:mm"):""));
             try{
@@ -176,14 +178,17 @@ namespace Furrow.SiloDev
                 if(File.Exists(LogFile)){
                     string[] lines;
                     lock(logLock)lines=File.ReadAllLines(LogFile);
-                    foreach(var line in lines.Skip(Math.Max(0,lines.Length-150)))
-                        text.AppendLine(server==null?line:line.Replace(server.Host,"<server>"));
+                    foreach(var line in lines.Skip(Math.Max(0,lines.Length-150)))text.AppendLine(line);
                 }else text.AppendLine("  (empty)");
             }catch(IOException e){text.AppendLine("  Could not read log: "+e.Message);}
+            return HideAddresses(Redact(text.ToString()),KnownHosts());
+        }
+        async void CopyDiagnostics(){
+            var text=await TestReport();
             if(IsDisposed)return;
             try{
-                Clipboard.SetText(Redact(text.ToString()));
-                DesktopPrompt(this,"Diagnostics copied. Paste them into a Furrow issue.\n\nThey include versions, settings, integration health and the recent log, "+
+                Clipboard.SetText(text);
+                DesktopPrompt(this,"Test report copied. Paste it into a message or a Furrow issue.\n\nIt includes versions, address speeds, download counts, integration health and the recent log, "+
                     "with server addresses, signed links and tokens removed. Review before posting.",AppName);
             }catch(System.Runtime.InteropServices.ExternalException){
                 DesktopPrompt(this,"The clipboard is busy. Try again.",AppName);

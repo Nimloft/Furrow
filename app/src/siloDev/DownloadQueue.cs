@@ -11,6 +11,7 @@ namespace Furrow.SiloDev {
             public string item {get;set;}
             public string title {get;set;}
             public string file {get;set;}
+            public string quality {get;set;}
             // Titles started together by hand. They ignore the schedule and metered setting.
             public string batch {get;set;}
             public int failures {get;set;}
@@ -58,8 +59,8 @@ namespace Furrow.SiloDev {
             var scope=ownerKey;
             var detail=await Ask(scope,season?"season":"playbackTitle",new {item});
             var ids=season?detail.episodes:new[]{item};
-            if(season && !(now?ConfirmDownload("Download "+ids.Length+" episodes in original quality? Existing downloads will be kept.","Download season"):
-                ConfirmDownload("Add "+ids.Length+" episodes to the download queue?","Queue season")))return false;
+            if(season && !(now?ConfirmDownload("Download "+ids.Length+" episodes in "+QualityName+"? Existing downloads will be kept.","Download season"):
+                ConfirmDownload("Add "+ids.Length+" episodes to the download queue in "+QualityName+"?","Queue season")))return false;
             if(scope=="" || scope!=await CurrentScope() || scope!=ownerKey)return false;
             var file=version==null?null:version.file;
             var known=new HashSet<string>();
@@ -74,7 +75,7 @@ namespace Furrow.SiloDev {
                     if(queued!=null && !now)continue;
                     string label=season && detail.labels!=null && detail.labels.Length>i?detail.labels[i]:
                         (string.IsNullOrEmpty(detail.series_title)?"":detail.series_title+" · S"+detail.season_number+" E"+detail.episode_number+" · ")+detail.title;
-                    var entry=queued??new PendingFile{item=id,file=file,title=(label??id)+(version==null?"":" · "+version.label)};
+                    var entry=queued??new PendingFile{item=id,file=file,quality=season?Quality:null,title=(label??id)+(version==null?"":" · "+version.label)};
                     if(now){
                         plan.files.Remove(entry);
                         entry.batch=batch;entry.failures=0;entry.retry=0;
@@ -162,7 +163,7 @@ namespace Furrow.SiloDev {
                 monitor.Stop();restricted=true;PauseDownload();
             };
             if(guard)monitor.Start();
-            try{await QueueMovie(file.item,null,file.file);}
+            try{await QueueMovie(file.item,null,file.file,file.quality);}
             catch(Exception e){problem=e;}
             finally{monitor.Dispose();queuedFile=null;}
             if(IsDisposed)return;

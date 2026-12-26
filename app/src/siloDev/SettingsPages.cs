@@ -112,6 +112,11 @@ namespace Furrow.SiloDev {
                             prefs.resumeVideo=v;if(v){prefs.restorePage=true;dialog.BeginInvoke(new Action(()=>select(page)));}
                         });
                         note("Playback restoration needs page restoration. Silo controls the resume position. Party links are excluded.");
+                        command("Save a backup",()=>launch(SaveBackup));
+                        command("Restore a backup",()=>launch(OpenBackup));
+                        note("A backup holds settings, server addresses and the open profile's moments. Sign-ins and downloads stay on this PC.");
+                        command("Copy a test report",()=>launch(CopyDiagnostics));
+                        note("Address speeds, versions and recent errors for a bug report. Server addresses and sign-in details are removed.");
                         if(prefs.tray)command("Send Furrow to the tray",()=>launch(MinimiseToTray));
                     }else if(page=="Appearance"){
                         note("Preview a custom colour with the sliders or enter a hex code.");
@@ -155,6 +160,8 @@ namespace Furrow.SiloDev {
                         var rates=new[]{0,256,512,1024,2048,4096,8192,16384};
                         options("Download limit",rates.Select(r=>r==0?"Unlimited":r<1024?r+" KiB/s":r/1024+" MiB/s").ToArray(),
                             Array.IndexOf(rates,prefs.limitKiB),i=>prefs.limitKiB=rates[i]);
+                        options("Season and Smart quality",QualityNames,prefs.quality,i=>prefs.quality=i);
+                        note("Used for whole seasons and Smart Downloads. If a title has no file at that quality, Furrow takes the next lower one.");
                         note("Saved in "+DownloadRoot);
                         command("Change download folder",()=>launch(ChooseDownloadFolder));
                         if(prefs.downloadFolder!=null)command("Move back to the default folder",()=>launch(()=>RelocateDownloads(DefaultRoot)));
@@ -187,16 +194,32 @@ namespace Furrow.SiloDev {
                                 var known=(prefs.servers??new System.Collections.Generic.List<string>()).Concat(prefs.routes??new System.Collections.Generic.List<string>())
                                     .Concat(Omega(usual)?OmegaHosts.Select(h=>"https://"+h+"/"):new string[0]).Distinct().Where(x=>x!=usual.AbsoluteUri).Take(8).ToList();
                                 if(known.Count==0)note("Connect to another address below, then return here to include it.");
-                                else note(usual.Host+"   ·   Usual address   ·   "+RouteStatus(usual));
+                                var choices=new[]{"Choose automatically","Always play from here","Avoid during busy hours"};var rules=new[]{null,"always","busy"};
+                                Action<Uri> details=uri=>{
+                                    note("Recent speeds in Mbps: "+RouteHistory(uri));
+                                    options("Use "+RouteName(uri),choices,Array.IndexOf(rules,RouteRule(uri)),i=>{
+                                        SetRouteRule(uri,rules[i]);dialog.BeginInvoke(new Action(()=>select(page)));
+                                    });
+                                };
+                                if(known.Count>0){
+                                    note(usual.Host+"   ·   Usual address   ·   "+RouteStatus(usual));
+                                    if(RouteAddresses().Count>0)details(usual);
+                                }
                                 foreach(var item in known){
                                     var entry=item;var uri=ParseServer(entry);
                                     bool on=prefs.routes!=null && prefs.routes.Contains(entry) && prefs.routes.Contains(usual.AbsoluteUri);
                                     toggle("Include "+uri.Host+(uri.IsDefaultPort?"":":"+uri.Port)+uri.AbsolutePath.TrimEnd('/'),on,v=>{
                                         SetRoute(entry,v);dialog.BeginInvoke(new Action(()=>select(page)));
                                     });
-                                    if(on)note(RouteStatus(uri));
+                                    if(on){note(RouteStatus(uri));details(uri);}
                                 }
                                 if(RouteAddresses().Count>0){
+                                    var times=Enumerable.Range(0,24).Select(n=>n.ToString("00")+":00").ToArray();
+                                    if(prefs.routeRules!=null && prefs.routeRules.ContainsValue("busy")){
+                                        options("Busy hours start",times,prefs.busyStart,i=>prefs.busyStart=i);
+                                        options("Busy hours end",times,prefs.busyEnd,i=>prefs.busyEnd=i);
+                                    }
+                                    toggle("Download from the fastest address too",!prefs.homeDownloads,v=>prefs.homeDownloads=!v);
                                     command("Test the addresses again",()=>launch(()=>{ForgetRoutes();routeRetry=DateTime.MinValue;}));
                                     note("Tests run while you browse titles, up to 20 MB for each address, and never on a metered connection. Furrow returns to your usual address after playback.");
                                 }
