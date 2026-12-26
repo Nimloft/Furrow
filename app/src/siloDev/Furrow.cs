@@ -312,7 +312,7 @@ namespace Furrow.SiloDev
             Shown += Initialize;
             Shown += delegate{InstallDesktop();};
 #if RELEASE
-            Shown += delegate{CheckUpdates(false);};
+            Shown += delegate{CheckUpdates(false);InstallUpdateChecks();};
 #endif
         }
 

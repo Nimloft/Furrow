@@ -10,6 +10,9 @@ namespace Furrow.SiloDev {
         sealed class PendingFile {
             public string item {get;set;}
             public string title {get;set;}
+            public string file {get;set;}
+            // Titles started together by hand. They ignore the schedule and metered setting.
+            public string batch {get;set;}
             public int failures {get;set;}
             public long retry {get;set;}
         }
@@ -19,7 +22,9 @@ namespace Furrow.SiloDev {
             public DownloadPlan(){files=new List<PendingFile>();}
         }
         bool queueChecking;
-        string queuedItem;
+        bool queueInterrupted;
+        PendingFile queuedFile;
+        bool Queued(PendingFile file){return queuedFile!=null && queuedFile.item==file.item && queuedFile.file==file.file;}
         string QueuePath {get{return Path.Combine(shelf,"queue.settings");}}
         DownloadPlan ReadQueue(){
             if(!File.Exists(QueuePath))return new DownloadPlan();
@@ -42,103 +47,143 @@ namespace Furrow.SiloDev {
             }
             if(IsDisposed || pausedTransfer)throw new OperationCanceledException("Paused.");
         }
-        async Task EnqueueTitles(string item,bool season){
+        void EditQueue(Action<DownloadPlan> change){
+            var plan=ReadQueue();change(plan);SaveQueue(plan);
+        }
+        static PendingFile Entry(DownloadPlan plan,PendingFile file){
+            return plan.files.FirstOrDefault(x=>x.item==file.item && x.file==file.file);
+        }
+        // now: put the titles first and start them whatever the schedule says.
+        async Task<bool> EnqueueTitles(string item,bool season,DownloadVersion version=null,bool now=false){
             var scope=ownerKey;
-            var detail=await Request(season?"season":"playbackTitle",new {item});
+            var detail=await Ask(scope,season?"season":"playbackTitle",new {item});
             var ids=season?detail.episodes:new[]{item};
-            if(season && !ConfirmDownload("Add "+ids.Length+" episodes to the download queue?","Queue season"))return;
-            if(scope=="" || scope!=await CurrentScope() || scope!=ownerKey)return;
-            var plan=ReadQueue();
-            var known=new HashSet<string>(plan.files.Select(x=>x.item));
-            foreach(var d in Records())if(d.ready && File.Exists(MediaFile(d)))known.Add(d.item);
+            if(season && !(now?ConfirmDownload("Download "+ids.Length+" episodes in original quality? Existing downloads will be kept.","Download season"):
+                ConfirmDownload("Add "+ids.Length+" episodes to the download queue?","Queue season")))return false;
+            if(scope=="" || scope!=await CurrentScope() || scope!=ownerKey)return false;
+            var file=version==null?null:version.file;
+            var known=new HashSet<string>();
+            if(version==null)foreach(var d in Records())if(d.ready && File.Exists(MediaFile(d)))known.Add(d.item);
+            var batch=now?Guid.NewGuid().ToString("N"):null;
             int count=0;
-            for(int i=0;i<ids.Length;i++){
-                var id=ids[i];
-                if(!known.Add(id))continue;
-                string label=season && detail.labels!=null && detail.labels.Length>i?detail.labels[i]:detail.title;
-                plan.files.Add(new PendingFile{item=id,title=label??id});count++;
-            }
-            SaveQueue(plan);
-            Notice(count==0?"Already saved or queued.":count+" added to the download queue.");
+            EditQueue(plan=>{
+                for(int i=0;i<ids.Length;i++){
+                    var id=ids[i];
+                    if(!known.Add(id))continue;
+                    var queued=plan.files.FirstOrDefault(x=>x.item==id && x.file==file);
+                    if(queued!=null && !now)continue;
+                    string label=season && detail.labels!=null && detail.labels.Length>i?detail.labels[i]:
+                        (string.IsNullOrEmpty(detail.series_title)?"":detail.series_title+" · S"+detail.season_number+" E"+detail.episode_number+" · ")+detail.title;
+                    var entry=queued??new PendingFile{item=id,file=file,title=(label??id)+(version==null?"":" · "+version.label)};
+                    if(now){
+                        plan.files.Remove(entry);
+                        entry.batch=batch;entry.failures=0;entry.retry=0;
+                        plan.files.Insert(count,entry);
+                    }else plan.files.Add(entry);
+                    count++;
+                }
+                if(now && count>0)plan.paused=false;
+            });
+            Answer(count==0?"Already saved or queued.":count+" added to the download queue.");
+            return true;
         }
         void QueueControls(string item,int width){
             DownloadPlan plan;
             try{plan=ReadQueue();}catch(Exception){Notice("Cannot read download queue.");return;}
-            if(!working && item!=null){
+            bool editable=!working || (transfer!=null && travelProbe==null);
+            Action<Action<DownloadPlan>> edit=change=>{
+                try{EditQueue(change);}catch(Exception e){Answer("Could not change the queue. "+e.Message);}
+                RenderLibrary();
+            };
+            if(editable && item!=null){
                 var bar=new FlowLayoutPanel{AutoSize=true};
-                bar.Controls.Add(ShelfButton("Add to queue",()=>Work(()=>EnqueueTitles(item,false))));
-                if(Episode(item))bar.Controls.Add(ShelfButton("Queue season",()=>Work(()=>EnqueueTitles(item,true))));
+                bar.Controls.Add(ShelfButton("Add to queue",()=>Aside(()=>EnqueueTitles(item,false))));
+                if(Episode(item))bar.Controls.Add(ShelfButton("Queue season",()=>Aside(()=>EnqueueTitles(item,true))));
                 library.Controls.Add(bar);
             }
             if(plan.files.Count==0)return;
             if(!working){
-                library.Controls.Add(ShelfButton(plan.paused?"Resume queue":"Pause queue",()=>Work(()=>{
-                    plan.paused=!plan.paused;SaveQueue(plan);return Task.FromResult(true);
-                })));
+                library.Controls.Add(ShelfButton(plan.paused?"Resume queue":"Pause queue",()=>edit(p=>p.paused=!plan.paused)));
             }
             int position=0;
             foreach(var file in plan.files){
                 var row=new FlowLayoutPanel{Width=width,AutoSize=true,BackColor=RGB(Palette.Panel)};
                 int index=position++;
                 string state=file.failures>=3?"Failed · retry manually":file.retry>DateTime.UtcNow.Ticks?"Retry pending":
-                    plan.paused?"Paused":file.item==queuedItem?"Downloading":InWindow(desktopPrefs.startHour,desktopPrefs.endHour,DateTime.Now.Hour)?"Queued":"Scheduled for "+desktopPrefs.startHour.ToString("00")+":00";
+                    Queued(file)?"Downloading":plan.paused?"Paused":file.batch!=null?"Next":InWindow(desktopPrefs.startHour,desktopPrefs.endHour,DateTime.Now.Hour)?"Queued":"Scheduled for "+desktopPrefs.startHour.ToString("00")+":00";
                 var label=(index+1)+". "+file.title;
                 row.Tag=new {title=label,description=state,file.item};
                 row.Controls.Add(new Label{Text=label+"   ·   "+state,AutoEllipsis=true,Width=Math.Max(240,width-335),Height=42,
                     TextAlign=System.Drawing.ContentAlignment.MiddleLeft,UseMnemonic=false});
-                Action<Action> edit=change=>Work(()=>{
-                    change();SaveQueue(plan);return Task.FromResult(true);
-                });
-                if(!working){
-                    if(index>0)row.Controls.Add(ShelfButton("Move up",()=>edit(()=>{plan.files.RemoveAt(index);plan.files.Insert(index-1,file);})));
-                    if(file.failures>0)row.Controls.Add(ShelfButton("Retry",()=>edit(()=>{file.failures=0;file.retry=0;})));
-                    row.Controls.Add(ShelfButton("Unqueue",()=>edit(()=>plan.files.Remove(file))));
+                Action<Action<DownloadPlan,PendingFile>> change=run=>edit(p=>{var entry=Entry(p,file);if(entry!=null)run(p,entry);});
+                if(editable && !Queued(file)){
+                    if(index>0)row.Controls.Add(ShelfButton("Move up",()=>change((p,entry)=>{
+                        int at=p.files.IndexOf(entry);
+                        if(at>0){p.files.RemoveAt(at);p.files.Insert(at-1,entry);}
+                    })));
+                    if(file.failures>0)row.Controls.Add(ShelfButton("Retry",()=>change((p,entry)=>{entry.failures=0;entry.retry=0;})));
+                    row.Controls.Add(ShelfButton("Unqueue",()=>change((p,entry)=>p.files.Remove(entry))));
                 }
                 library.Controls.Add(row);
             }
         }
         async void RunDueQueue(){
-            if(queueChecking || checkingSmart || working || localView!=null || !WebAvailable || web.CoreWebView2==null ||
-                !InWindow(desktopPrefs.startHour,desktopPrefs.endHour,DateTime.Now.Hour))return;
+            if(queueChecking || checkingSmart || working || relocating || !WebAvailable || web.CoreWebView2==null)return;
             queueChecking=true;
             try{
                 var scope=await CurrentScope();
-                if(IsDisposed || scope=="" || working || localView!=null || !WebAvailable)return;
-                var folder=Path.Combine(home,"Downloads",Hash(scope));
-                if(!File.Exists(Path.Combine(folder,"queue.settings")) || (downloadPanel!=null && ownerKey!=scope))return;
+                if(IsDisposed || scope=="" || working || !WebAvailable)return;
+                var folder=Path.Combine(DownloadRoot,Hash(scope));
+                // Watching a download keeps its own shelf. Never switch it to another profile.
+                if(!File.Exists(Path.Combine(folder,"queue.settings")) || (downloadPanel!=null && ownerKey!=scope) ||
+                    (localView!=null && shelf!=folder))return;
                 ownerKey=scope;shelf=folder;
                 var plan=ReadQueue();
                 if(plan.paused || plan.files.Count==0)return;
-                var file=plan.files.FirstOrDefault(f=>f.failures<3 && f.retry<=DateTime.UtcNow.Ticks);
-                if(file==null)return;
-                bool guard=!ReadSmart().allowMetered;
-                if(guard && restrictedNetwork()){Notice("Queue waiting for an unmetered connection.");return;}
-                Work(()=>RunQueuedFile(plan,file,guard));
+                bool open=InWindow(desktopPrefs.startHour,desktopPrefs.endHour,DateTime.Now.Hour);
+                bool guard=!ReadSmart().allowMetered,restricted=guard && restrictedNetwork();
+                var due=plan.files.Where(f=>f.failures<3 && f.retry<=DateTime.UtcNow.Ticks && (f.batch!=null || open)).ToList();
+                var file=due.FirstOrDefault(f=>f.batch!=null || !restricted);
+                if(file==null){
+                    if(due.Count>0)Notice("Queue waiting for an unmetered connection.");
+                    return;
+                }
+                Work(()=>RunQueuedFile(file,guard && file.batch==null));
             }catch(Exception e){if(!IsDisposed)Log("Queue check: "+e.Message);}
             finally{queueChecking=false;}
         }
-        async Task RunQueuedFile(DownloadPlan plan,PendingFile file,bool guard){
-            queuedItem=file.item;
+        async Task RunQueuedFile(PendingFile file,bool guard){
+            queuedFile=file;queueInterrupted=false;
             bool restricted=false;
+            Exception problem=null;
             var monitor=new Timer{Interval=1000};
             monitor.Tick+=delegate{
                 if(!restrictedNetwork())return;
                 monitor.Stop();restricted=true;PauseDownload();
             };
             if(guard)monitor.Start();
-            try{
-                await QueueMovie(file.item);
-                plan.files.Remove(file);
-            }catch(Exception){
-                if(restricted){Notice("Queue waiting for an unmetered connection.");return;}
-                if(cancelledTransfer!=null)plan.files.Remove(file);
+            try{await QueueMovie(file.item,null,file.file);}
+            catch(Exception e){problem=e;}
+            finally{monitor.Dispose();queuedFile=null;}
+            if(IsDisposed)return;
+            // Leaving the page or profile is not a failed attempt.
+            if(problem!=null && !pausedTransfer){
+                try{queueInterrupted=ownerKey!=await CurrentScope();}catch(InvalidOperationException){queueInterrupted=true;}
+            }
+            // Titles may have been added or reordered during the transfer.
+            EditQueue(plan=>{
+                var entry=Entry(plan,file);
+                if(problem==null)plan.files.Remove(entry);
+                else if(restricted || queueInterrupted)return;
+                else if(cancelledTransfer!=null)plan.files.RemoveAll(x=>x==entry || (file.batch!=null && x.batch==file.batch));
                 else if(pausedTransfer)plan.paused=true;
-                else{
-                    file.failures++;
-                    file.retry=DateTime.UtcNow.AddSeconds(30*file.failures).Ticks;
+                else if(entry!=null){
+                    entry.failures++;
+                    entry.retry=DateTime.UtcNow.AddSeconds(30*entry.failures).Ticks;
                 }
-                throw;
-            }finally{monitor.Dispose();queuedItem=null;SaveQueue(plan);}
+            });
+            if(restricted){Notice("Queue waiting for an unmetered connection.");return;}
+            if(problem!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(problem).Throw();
         }
     }
 }

@@ -57,12 +57,17 @@ namespace Furrow.SiloDev
                         var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"on\":true,\"bri\":"+brightness+"}");
                         await stream.WriteAsync(response,0,response.Length);continue;
                     }
-                    if(request.Contains("/api/v2/catalog/items/movie-preview") || request.Contains("/api/v2/downloads") || request.Contains("/api/v2/capabilities/downloads") || request.Contains("/api/v2/watch/") || request.Contains("/api/v2/catalog/series/") || request.Contains("/api/v2/sync/progress")){
+                    if(request.Contains("/api/v2/catalog/items/movie-preview") || request.Contains("/api/v2/catalog?source=query") || request.Contains("/api/v2/downloads") || request.Contains("/api/v2/capabilities/downloads") || request.Contains("/api/v2/watch/") || request.Contains("/api/v2/catalog/series/") || request.Contains("/api/v2/sync/progress")){
                         var id=new {id="receipt",content_id="movie:sample",media_file_id="42",file_size=2184949198L,device_id="fixture",status=completed?"completed":"ready",revision=1,quality="original"};
                         object dataBody=new {};
                         bool file=request.Contains("/file ") && request.Contains("/api/v2/downloads/");
                         if(request.Contains("capabilities"))dataBody=new {enabled=true,download_allowed=true,season_download=true};
                         else if(request.Contains("/catalog/items/movie-preview"))dataBody=new {year=2012,overview="Catalogue description",backdrop_url="/poster"};
+                        else if(request.Contains("/catalog?source=query")){
+                            bool more=!request.Contains("cursor=next");
+                            dataBody=new {total=2,items=new[]{new {content_id=more?"movie:shelf-1":"movie:shelf-2",type="movie",title=more?"Library film":"Seen film",
+                                year=1999,runtime=45,genres=new[]{"Documentary"},user_state=new {played=!more}}},page=new {has_more=more,next_cursor="next"}};
+                        }
                         else if(request.Contains("/catalog/series/") && request.Contains("/episodes"))
                             dataBody=new {items=Enumerable.Range(1,6).Select(n=>new {content_id="episode:"+n,episode_number=n,season_number=1,
                                 runtime=20,is_upcoming=n==6,files=Enumerable.Repeat(new {file_size=1024},n==5?0:1).ToArray(),user_data=new {played=watchedFirst&&n==1}}).ToArray()};
@@ -72,7 +77,7 @@ namespace Furrow.SiloDev
                             dataBody=new {content_id="episode:"+number,series_id="series:sample",season_number=1,episode_number=number,
                                series_poster_url="/api/v2/artwork/show",series_title="Demo series",title="Title",cast=new[]{new{name="Test actor",character="Hero"}},intro=new{start_seconds=1,end_seconds=3},credits=new{start_seconds=55},versions=new[]{new {file_id=number}}};
                         }
-                        else if(request.Contains("/watch/"))dataBody=new {poster_url="/api/v2/artwork/film",title="Test film",content_id="movie:sample",versions=new[]{new {file_id=42}}};
+                        else if(request.Contains("/watch/"))dataBody=new {poster_url="/api/v2/artwork/film",title="Test film",content_id="movie:sample",versions=new[]{new {file_id=42,resolution="2160p"},new {file_id=43,resolution="1080p"}}};
                         else if(request.Contains("/sync/")){synced=true;dataBody=new {items=new[]{new {status="success"}}};}
                         else if(request.StartsWith("PATCH"))completed=true;
                         else{
@@ -150,6 +155,7 @@ namespace Furrow.SiloDev
                 try{VerifiedDigest("0.9.1",sums,sig);return 1;}catch(InvalidDataException){}
                 try{VerifyInstaller(new MemoryStream(sums),hash);return 1;}catch(InvalidDataException){}
                 if(!Newer("99.0.0")||Newer("0.9.0")||Newer("1.0.0-rc")||Newer(BuildVersion.ToString(3)))return 1;
+                if(UpdateDue(started,started.AddHours(23)) || !UpdateDue(started,started.AddDays(1)) || !UpdateDue(DateTime.MinValue,started))return 1;
                 Console.WriteLine("PASS release key, signature, installer integrity and version checks");
                 Application.EnableVisualStyles();
                 Application.ThreadException+=(source,error)=>{Console.Error.WriteLine(error.Exception);Application.Exit();};
@@ -894,6 +900,12 @@ namespace Furrow.SiloDev
                         form.RenderLibrary();Shelf(form,"Download current title");
                         await Until(()=>!form.working && form.Records().Any(x=>x.ready),"download button completed");
                         form.transfer=null;
+                        Shelf(form,"Choose version");
+                        await Until(()=>!form.working && Buttons(form.library).Count(b=>b.Text.StartsWith("Save  "))==2,"list the versions of a title");
+                        Check(Buttons(form.library).Any(b=>b.Text=="Save  2160p") && form.Records().Single().version=="2160p","version labels");
+                        Shelf(form,"Save  2160p");
+                        await Until(()=>!form.working && form.transferStatus.Text=="Already downloaded.","saved version is not downloaded twice");
+                        form.transfer=null;
                         if((await form.Request("list",new {})).rows.Single().size!=2184949198L)throw new Exception("large download size");
                         var saved=form.Records().Single();
                         if(!registered || !completed || !saved.ready || !File.Exists(form.MediaFile(saved)))throw new Exception("offline file");
@@ -990,6 +1002,13 @@ namespace Furrow.SiloDev
                           }
                           window.dispatchEvent(new Event('furrow-items'));");
                         await Task.Delay(500);
+                        await core.ExecuteScriptAsync("document.querySelector('.fr-plan-open').click();document.querySelector('.fr-plan-pick').click()");
+                        await WaitFor(core,"document.querySelector('.fr-editor').innerText.includes('Library film')");
+                        Check(await core.ExecuteScriptAsync(@"(()=>{
+                            const editor=document.querySelector('.fr-editor'),text=editor.innerText;
+                            const ok=text.includes('Library film')&&text.includes('Film 1')&&!text.includes('Seen film')&&text.includes('from your library');
+                            editor.close();return ok;
+                        })()")=="true","Tonight's pick covers the library and hides watched films");
                         await core.ExecuteScriptAsync("document.querySelector('.fr-plan-open').click();document.querySelector('.fr-plan-channels').click();document.querySelector('.fr-programme').click()");
                         await Until(()=>form.watchPage!=null && form.watchPage.Contains("/watch/movie:"),"join live programme");
                         await Task.Delay(550);

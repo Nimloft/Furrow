@@ -4,10 +4,13 @@
   if(window!==top)return;
   const request=window.fetch.bind(window);
   let session,scope='',base='',controller,reply,busy=false,reader,tail,job=0;
+  // Side requests run beside a transfer. start() and cancel() never touch them.
+  const asked=new Map();
+  let lastAsk=0;
   function reset(){
     if(scope)window.dispatchEvent(new Event('furrow-profile-leaving'));
     controller?.abort();controller=null;
-    session=null;scope='';job++;busy=false;reply=null;tail=null;reader=null;
+    session=null;scope='';job++;busy=false;reply=null;tail=null;reader=null;asked.clear();
   }
   window.fetch=function(input,init){
     const url=new URL(input instanceof Request?input.url:input,location.href);
@@ -31,6 +34,17 @@
     row.playable!==false&&(!Array.isArray(row.files)||row.files.length>0);
   const safe=id=>typeof id==='string' && /^[A-Za-z0-9_:.-]{1,200}$/.test(id) && id!=='.' && id!=='..';
   function check(ok,reason){if(!ok)throw Error(reason)}
+  // Silo lists its preferred file first. Label the others by what sets them apart.
+  function versions(detail){
+    const seen=new Map(),size=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GiB':n>0?Math.round(n/1048576)+' MiB':'';
+    return (detail.versions||[]).filter(v=>/^[1-9]\d*$/.test(String(v.file_id))).map(v=>{
+      let label=[v.edition_raw,v.resolution,v.hdr===true?'HDR':'',v.codec_video?.toUpperCase(),v.container?.toUpperCase(),size(Number(v.file_size)||0)]
+        .filter(x=>typeof x==='string'&&x).join(' · ').slice(0,110)||'Original';
+      const n=(seen.get(label)||0)+1;seen.set(label,n);
+      if(n>1)label+=' ('+n+')';
+      return {file:String(v.file_id),label,size:String(v.file_size||0)};
+    });
+  }
   // Persist only a small re-encoded thumbnail, never a signed artwork URL.
   async function thumbnail(detail){
     const item=window.furrowCatalogue?.get(detail.series_id||detail.content_id);
@@ -84,6 +98,36 @@
       const x=await data('watch/'+encodeURIComponent(args.item));
       return {content_id:x.content_id,title:x.title,series_id:x.series_id,series_title:x.series_title,
         season_number:x.season_number,episode_number:x.episode_number};
+    }
+    if(op==='versions'){
+      check(safe(args.item),'Open a movie or episode.');
+      return {versions:versions(await data('watch/'+encodeURIComponent(args.item)))};
+    }
+    if(op==='library'){
+      // Browse films by title. Large libraries are sampled in evenly spaced
+      // blocks that move once a day, so a schedule built from them is stable.
+      const LIMIT=100,PAGES=10,found=new Map();
+      const keep=list=>{
+        check(Array.isArray(list.items),'Unexpected catalogue response.');
+        for(const x of list.items)if(x.type==='movie'&&safe(x.content_id))found.set(x.content_id,{
+          content_id:x.content_id,type:x.type,title:x.title,year:x.year,runtime:x.runtime,genres:x.genres,
+          poster_url:x.poster_url,user_state:x.user_state,position_seconds:x.position_seconds
+        });
+      };
+      const query='catalog?source=query&type=movie&sort=title&limit='+LIMIT;
+      let list=await data(query),sampled=false;
+      keep(list);
+      if(list.total>LIMIT*PAGES)try{
+        const gap=Math.floor(list.total/PAGES),shift=Math.floor(Date.now()/86400000)*37%Math.max(1,gap-LIMIT);
+        for(let i=0;i<PAGES;i++)keep(await data('catalog/query',
+          {source:'query',type:'movie',sort:'title',order:'asc',limit:LIMIT,seek:i*gap+shift}));
+        sampled=true;
+      }catch(e){if(signal?.aborted||scope!==owner)throw e} // Older servers page from the start instead.
+      for(let page=1;!sampled&&page<PAGES&&list.page?.has_more&&list.page.next_cursor;page++){
+        list=await data(query+'&cursor='+encodeURIComponent(list.page.next_cursor));keep(list);
+      }
+      check(scope===owner,'Profile changed.');
+      return [...found.values()];
     }
     if(op==='sync'){
       const result=await data('sync/progress',{items:[args.progress]});
@@ -155,8 +199,9 @@
         });
         return {episodes,labels};
       }
-      const file=String(detail.versions?.[0]?.file_id||'');
+      const choices=versions(detail),file=String(args.file||detail.versions?.[0]?.file_id||'');
       check(/^[1-9]\d*$/.test(file),'Open a playable movie or a specific episode.');
+      check(choices.some(v=>v.file===file),'That version is no longer available. Choose another.');
       let row=(await registry()).find(x=>String(x.media_file_id)===file);
       const createdHere=!row;
       if(!row){
@@ -171,7 +216,7 @@
       const title=detail.series_title?detail.series_title+' · S'+detail.season_number+' E'+detail.episode_number+' · '+detail.title:detail.title;
       const cover=await thumbnail(detail);
       check(scope===owner,'Profile changed.');
-      return {...clean(row),createdHere,title,cover,seconds:detail.user_data?.position_seconds||0,
+      return {...clean(row),createdHere,title,cover,version:choices.length>1?choices.find(v=>v.file===file).label:null,seconds:detail.user_data?.position_seconds||0,
         series:detail.series_id,season:detail.season_number,episode:detail.episode_number};
     }
     check(safe(args.id),'Invalid download.');
@@ -233,6 +278,7 @@
     scope:()=>scope,
     preview:(item,signal)=>run('preview',{item,scope},signal),
     playbackTitle:item=>run('playbackTitle',{item,scope},AbortSignal.timeout(30000)),
+    library:()=>run('library',{scope},AbortSignal.timeout(60000)),
     following:(series,season)=>run('following',{series,season,scope},AbortSignal.timeout(8000)),
     cancel(){controller?.abort();tail=null;reader=null;job++;busy=false;reply=null},
     start(op,args){
@@ -242,6 +288,21 @@
         .catch(e=>{if(ticket===job)reply={error:e.message||'Download failed'}})
         .finally(()=>{if(ticket===job)busy=false});
       return ticket;
+    },
+    // Look up titles, versions and seasons or sync progress without ending the current transfer.
+    ask(op,args){
+      const ticket=++lastAsk;
+      asked.set(ticket,false);
+      const done=value=>{if(asked.has(ticket))asked.set(ticket,value)};
+      (['playbackTitle','season','versions','sync'].includes(op)?run(op,args,AbortSignal.timeout(45000)):Promise.reject(Error('Unknown request.')))
+        .then(done,e=>done({error:e.message||'Request failed'}));
+      return ticket;
+    },
+    answer(ticket){
+      if(!asked.has(ticket))return {error:'Session changed. Try again when signed in.'};
+      const value=asked.get(ticket);
+      if(value)asked.delete(ticket);
+      return value;
     },
     read(ticket){
       if(ticket!==job)return {error:'Session changed. Resume when signed in.'};

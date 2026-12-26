@@ -57,7 +57,16 @@ namespace Furrow.SiloDev
             return version!=null && Regex.IsMatch(version,VersionPattern) && new Version(version+".0")>BuildVersion;
         }
         bool checking;
-        string updateStatus="Checks on startup and downloads verified updates automatically. You choose when to restart.";
+        DateTime lastUpdateCheck;
+        // Compare the clock instead of using one long timer, which stops while the PC sleeps.
+        static bool UpdateDue(DateTime last,DateTime now){return now-last>=TimeSpan.FromDays(1) || now<last;}
+        void InstallUpdateChecks(){
+            var timer=new Timer{Interval=30*60000};
+            timer.Tick+=delegate{if(!checking && UpdateDue(lastUpdateCheck,DateTime.UtcNow))CheckUpdates(false);};
+            FormClosed+=delegate{timer.Dispose();};
+            timer.Start();
+        }
+        string updateStatus="Checks on startup and once a day, and downloads verified updates automatically. You choose when to restart.";
         event Action UpdateChanged;
         void SetUpdateStatus(string text){
             updateStatus=text;
@@ -188,12 +197,13 @@ namespace Furrow.SiloDev
                         throw new InvalidDataException("Invalid GitHub release.");
                     var version=release.tag_name.Substring(1);
                     if(!Regex.IsMatch(version,VersionPattern))throw new InvalidDataException("Invalid version.");
+                    lastUpdateCheck=DateTime.UtcNow;
                     if(!allowInstall){
                         SetUpdateStatus("Latest release: "+version+". "+(Newer(version)?"A newer release is available.":"No newer release is available.")+" Development builds do not install updates.");
                         return;
                     }
                     if(!Newer(version)){
-                        SetUpdateStatus("Furrow "+BuildVersion.ToString(3)+" is up to date. Updates are checked automatically on startup.");
+                        SetUpdateStatus("Furrow "+BuildVersion.ToString(3)+" is up to date. Updates are checked on startup and once a day.");
                         if(manual && !IsDisposed)DesktopPrompt(this,"Furrow "+BuildVersion.ToString(3)+" is up to date.",AppName);
                         return;
                     }
@@ -203,8 +213,11 @@ namespace Furrow.SiloDev
                     var hash=VerifiedDigest(version,manifest,await client.GetStringAsync(root+"SHA256SUMS.sig"));
                     var path=await Task.Run(()=>FetchUpdate(client,version,hash));
                     if(IsDisposed)return;
+                    bool known=pendingVersion==version;
                     updateFile=path;updateDigest=hash;pendingVersion=version;
                     SetUpdateStatus("Furrow "+version+" is verified and ready to install.");
+                    // Announce each version once. About keeps the install button.
+                    if(known)return;
                     Alert("Furrow "+version+" is ready to install.");
                     if(updateButton==null){
                         updateButton=ShelfButton("",InstallUpdate,true);
@@ -227,7 +240,8 @@ namespace Furrow.SiloDev
                 }
             }catch(Exception ex){
                 Log("Update check failed: "+ex.Message);
-                SetUpdateStatus("Could not check, download or verify the update. Please try again.");
+                SetUpdateStatus(pendingVersion==null?"Could not check, download or verify the update. Please try again.":
+                    "Furrow "+pendingVersion+" is verified and ready to install.");
                 if(manual && !IsDisposed)DesktopPrompt(this,"Could not verify or download the update.\n"+ex.Message,AppName);
             }finally{checking=false;if(UpdateChanged!=null)UpdateChanged();}
         }
