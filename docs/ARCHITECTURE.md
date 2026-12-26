@@ -29,6 +29,11 @@ history state travel, in a URL fragment. `homeServer` is set while playback is
 away from the usual address, and `Home` always names the usual one. Use `Home`
 for anything saved.
 
+Downloads can use another address too. The usual address registers the download
+and records its status. A hidden page on the faster address fetches the file and
+names the registration's device. Any failure continues from the partial file on
+the usual address.
+
 ### Native Silo features
 
 Use Silo’s existing navigation, permissions, dialogs and settings whenever

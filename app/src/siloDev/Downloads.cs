@@ -1001,8 +1001,12 @@ namespace Furrow.SiloDev
                         var result=TravelProblem(d);
                         if(result==null){
                             pending=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-                            core.NavigateToString(Resource("LocalPlayer",false).Replace("@BASE@",Palette.Base).Replace("@PANEL@",Palette.Panel)
-                    .Replace("@TEXT@",Palette.Text).Replace("@LOAD@",LocalSource(d)));
+                            core.NavigateToString(@"<!doctype html><video muted preload=auto></video><script>
+                                const v=document.querySelector('video'),send=x=>chrome.webview.postMessage('"+travelResults.Count+@":'+x);
+                                v.onloadeddata=()=>send(v.videoWidth?'Video ready':'No video track');
+                                v.onerror=()=>send('Cannot play locally');
+                                v.src='https://offline.furrow.invalid/"+Hash(d.id)+@".mkv';
+                            </script>");
                             var completed=await Task.WhenAny(pending.Task,Task.Delay(10000));
                             if(view.IsDisposed)return;
                             result=completed==pending.Task?await pending.Task:"Check timed out";
@@ -1081,33 +1085,8 @@ namespace Furrow.SiloDev
                 view.Disposed+=delegate{if(d.updated!=null)SaveLocal(d);};
                 view.KeyDown+=(sender,e)=>{if(InputShortcut(e.KeyData))e.SuppressKeyPress=true;};
                 if(watchPage==null)BeginCinema();
-                core.NavigateToString(@"<!doctype html><meta charset=utf-8>
-                  <style>:root{color-scheme:dark}body{margin:0;background:"+Palette.Base+@";color:white}video{width:100vw;height:100vh;display:block}
-                  button{position:fixed;top:18px;left:20px;border:1px solid #ffffff30;border-radius:7px;background:"+Palette.Panel+@"e8;color:"+Palette.Text+@";padding:9px 16px;font:14px Segoe UI}</style>
-                  <video controls playsinline></video><button>← Downloads</button><script>
-                    const v=document.querySelector('video'),send=value=>chrome.webview.postMessage(value);
-                    function report(){if(Number.isFinite(v.duration))send(JSON.stringify([v.currentTime,v.duration,+v.paused]))}
-                    const back=document.querySelector('button');
-                    let hide;
-                    function reveal(){
-                      back.style.opacity=1;back.style.pointerEvents='auto';
-                      clearTimeout(hide);
-                      hide=setTimeout(()=>{if(!back.matches(':focus-visible,:hover')){
-                        back.style.opacity=0;back.style.pointerEvents='none';
-                      }},3000);
-                    }
-                    addEventListener('pointermove',reveal);addEventListener('keydown',reveal);
-                    back.onfocus=back.onblur=reveal;reveal();
-                    back.onclick=()=>{report();send('back')};
-                    function loadEpisode(src,resume){
-                      v.onloadedmetadata=()=>{v.currentTime=resume;v.play().catch(()=>{})};
-                      v.src=src;
-                    }
-                    v.ontimeupdate=v.onpause=report;
-                    v.onended=()=>{report();send('ended')};
-                    v.onerror=()=>send('error');
-                    "+LocalSource(d)+@";
-                  </script>");
+                core.NavigateToString(Resource("LocalPlayer",false).Replace("@BASE@",Palette.Base).Replace("@PANEL@",Palette.Panel)
+                    .Replace("@TEXT@",Palette.Text).Replace("@LOAD@",LocalSource(d)));
                 view.Focus();
             }catch(Exception ex){if(localView==view){CloseLocal(false);RenderLibrary();Notice("Could not open download.");Log(ex.GetType().Name);}}
         }
