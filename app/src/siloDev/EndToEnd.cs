@@ -445,6 +445,8 @@ namespace Furrow.SiloDev
                 Check(saved.Count==2 && saved["silo.cdn.ompremium.cc"]==720500 && SavedRouteSpeeds(now.AddDays(-2).ToString("u")+"    x    1 / 2 / 3 Mbps",now).Count==0,"recent Omega speeds are a fallback");
 
                 var core=f.web.CoreWebView2;var p=f.desktopPrefs;
+                // This test connects at another path. Later checks reopen the earlier shelf offline.
+                var shelfFile=Path.Combine(f.home,"last-shelf.txt");var lastShelf=File.ReadAllText(shelfFile);
                 var quick=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);quick.Start();
                 // Several loops, so an idle browser connection cannot hold up a page.
                 for(int i=0;i<4;i++){var a=Serve(quick,true);if(i>0){var b=Serve(listener);}}
@@ -509,6 +511,7 @@ namespace Furrow.SiloDev
                 }finally{
                     routeProfile=null;quickBroken=false;p.fastRoute=false;p.routes=null;p.page=null;f.ForgetRoutes();f.SaveDesktopPreferences();
                     quick.Stop();
+                    File.WriteAllText(shelfFile,lastShelf);
                 }
             }
             static async Task FolderTests(Furrow f){
