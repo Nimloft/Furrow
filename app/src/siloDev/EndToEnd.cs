@@ -519,16 +519,19 @@ namespace Furrow.SiloDev
                     await Until(()=>f.homeServer==null && f.server==home && f.downloadPanel!=null && !f.working,"Downloads returns to the usual address");
                     Check(f.CurrentItem()=="movie:9" && f.carried.Count==0 && !File.Exists(f.CarriedFile) &&
                         await core.ExecuteScriptAsync("JSON.parse(localStorage.getItem('furrow.studio.1.'+frOffline.scope())).moments.some(m=>m.id==='movie:9'&&m.time===12)")=="true","moments return with playback");
-                    bool wasRegistered=registered,wasCompleted=completed;
-                    Check(f.DownloadRoute()==fast,"downloads can use the faster address");
-                    fileStarts="";f.Work(()=>f.QueueMovie("movie:sample"));
-                    await Until(()=>!f.working && f.Records().Any(d=>d.item=="movie:sample" && d.ready),"download from the faster address");
-                    var copy=f.Records().Single(d=>d.item=="movie:sample");
+                    // This shelf already holds the sample film, which later checks use.
+                    bool wasRegistered=registered,wasCompleted=completed,wasSmart=smartFixture;
+                    var shelfBefore=f.Records().Select(d=>d.item).OrderBy(x=>x).ToArray();
+                    Check(!shelfBefore.Contains("episode:4") && f.DownloadRoute()==fast,"downloads can use the faster address");
+                    smartFixture=true;fileStarts="";f.Work(()=>f.QueueMovie("episode:4"));
+                    await Until(()=>!f.working && f.Records().Any(d=>d.item=="episode:4" && d.ready),"download from the faster address");
+                    var copy=f.Records().Single(d=>d.item=="episode:4");
                     Check(fileStarts=="B" && new FileInfo(f.MediaFile(copy)).Length==TestVideo().Length,"the faster address served the whole file "+fileStarts);
+                    Check(copy.extras==ExtrasDone && Directory.GetFiles(f.shelf,Hash(copy.id)+".*.cues").Length==1,"subtitles come with a fast download");
                     f.Work(()=>f.DeleteDownload(copy));
-                    await Until(()=>!f.working && !f.Records().Any(),"remove the fast download");
-                    Check(Directory.GetFiles(f.shelf,"*.cues").Length==0,"removing a download removes its subtitles");
-                    registered=wasRegistered;completed=wasCompleted;
+                    await Until(()=>!f.working && f.Records().Select(d=>d.item).OrderBy(x=>x).SequenceEqual(shelfBefore),"remove only the fast download");
+                    Check(Directory.GetFiles(f.shelf,Hash(copy.id)+".*").Length==0,"removing a download removes its subtitles");
+                    registered=wasRegistered;completed=wasCompleted;smartFixture=wasSmart;
                     f.CloseDownloads();
 
                     routeStarts="";
