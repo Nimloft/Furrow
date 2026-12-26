@@ -305,6 +305,7 @@ namespace Furrow.SiloDev
                 await CarryMoments();
                 if(IsDisposed || watchPage==null)return;
                 routeAvoid[server.AbsoluteUri]=DateTime.UtcNow.AddMinutes(30);
+                PickRoute();
                 routeTarget=target;
                 var moved=await web.ExecuteScriptAsync("window.frRoutes?.move("+json.Serialize(new {root=target.AbsoluteUri,home=server.AbsolutePath})+")===true");
                 if(moved!="true")routeTarget=null;
