@@ -45,6 +45,39 @@
       return {file:String(v.file_id),label,size:String(v.file_size||0)};
     });
   }
+  // Choose a file by quality when nobody picked one. Fall back to the next lower
+  // resolution, then to Silo's own order.
+  function prefer(list,quality){
+    const rows=(list||[]).filter(Boolean),lines=v=>/4k|uhd/i.test(v.resolution||'')?2160:parseInt(v.resolution,10)||0;
+    if(quality==='small')return rows.filter(v=>+v.file_size>0).sort((a,b)=>a.file_size-b.file_size)[0]||rows[0];
+    const want=parseInt(quality,10)||0;
+    if(!want)return rows[0];
+    const best=Math.max(0,...rows.map(lines).filter(n=>n<=want));
+    return (best&&rows.find(v=>lines(v)===best))||rows[0];
+  }
+  // Text subtitles become [start,end,text] cues the offline player can show.
+  function cues(text,format){
+    const time=s=>{const m=/(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})/.exec(s);return m?(+m[1]||0)*3600+ +m[2]*60+ +m[3]+ +('0.'+m[4]):NaN};
+    const plain=s=>s.replace(/\{[^}]*\}/g,'').replace(/<(?!\/?[ibu]>)[^>]*>/gi,'').trim(),out=[];
+    text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+    if(format==='ass'){
+      let order=null;
+      for(const line of text.split('\n')){
+        if(/^Format:/i.test(line)&&/\bText\b/i.test(line))order=line.slice(7).split(',').map(x=>x.trim().toLowerCase());
+        if(!order||!/^Dialogue:/i.test(line))continue;
+        const cells=line.slice(9).split(','),row=[...cells.slice(0,order.length-1),cells.slice(order.length-1).join(',')];
+        if(/\{[^}]*\\p[1-9]/.test(row.at(-1)))continue; // A drawing, not dialogue.
+        const body=plain(row.at(-1).replace(/\\N/gi,'\n').replace(/\\h/g,' ')),from=time(row[order.indexOf('start')]),to=time(row[order.indexOf('end')]);
+        if(body&&to>from)out.push([from,to,body]);
+      }
+    }else for(const block of text.split(/\n{2,}/)){
+      const lines=block.split('\n'),at=lines.findIndex(x=>x.includes('-->'));
+      if(at<0)continue;
+      const [a,b]=lines[at].split('-->'),body=plain(lines.slice(at+1).join('\n')),from=time(a),to=time(b);
+      if(body&&to>from)out.push([from,to,body]);
+    }
+    return out.sort((a,b)=>a[0]-b[0]).slice(0,20000);
+  }
   // Persist only a small re-encoded thumbnail, never a signed artwork URL.
   async function thumbnail(detail){
     const item=window.furrowCatalogue?.get(detail.series_id||detail.content_id);
@@ -213,7 +246,7 @@
           if(!available(row)||!safe(row.content_id)||number===detail.season_number&&row.episode_number<detail.episode_number)continue;
           if(row.user_data?.played===true){watched.push(row.content_id);continue}
           if(episodes.length>=3||!row.files?.length||episodes.includes(row.content_id))continue;
-          episodes.push(row.content_id);sizes.push(String(row.files[0].file_size||0));
+          episodes.push(row.content_id);sizes.push(String(prefer(row.files,args.quality).file_size||0));
         }
         if(episodes.length===3)break;
       }
@@ -235,7 +268,7 @@
         });
         return {episodes,labels};
       }
-      const choices=versions(detail),file=String(args.file||detail.versions?.[0]?.file_id||'');
+      const choices=versions(detail),file=String(args.file||prefer(detail.versions,args.quality)?.file_id||'');
       check(/^[1-9]\d*$/.test(file),'Open a playable movie or a specific episode.');
       check(choices.some(v=>v.file===file),'That version is no longer available. Choose another.');
       let row=(await registry()).find(x=>String(x.media_file_id)===file);
@@ -258,6 +291,48 @@
     check(safe(args.id),'Invalid download.');
     const path='downloads/'+encodeURIComponent(args.id);
     if(op==='remove'){await api(path,null,'DELETE');return {}}
+    if(op==='extras'){
+      const result={markers:[],subtitles:[]};
+      const detail=await data('watch/'+encodeURIComponent(args.item));
+      const version=detail.versions?.find(v=>String(v.file_id)===args.file);
+      const rows=version?.marker_segments||detail.marker_segments||['intro','recap','credits','preview'].map(kind=>({kind,...(version?.[kind]||detail[kind])}));
+      // Credits without an end run to the end of the video.
+      for(const m of rows)if(m?.kind==='credits'&&m.start_seconds>=0&&m.end_seconds==null)result.markers.push({kind:m.kind,start:+m.start_seconds,end:1e7});
+        else if(['intro','recap','credits','preview'].includes(m?.kind)&&m.start_seconds>=0&&m.end_seconds>m.start_seconds)
+        result.markers.push({kind:m.kind,start:+m.start_seconds,end:+m.end_seconds});
+      const manifest=await request(new URL(base+path+'/manifest',location.origin),{headers:session,signal,mode:'same-origin',redirect:'error',cache:'no-store'});
+      if([404,405,501].includes(manifest.status))return result; // Older servers.
+      check(manifest.ok,'Silo returned '+manifest.status+'.');
+      const formats={srt:'srt',subrip:'srt',vtt:'vtt',webvtt:'vtt',ass:'ass',ssa:'ass'},home=(navigator.language||'en').slice(0,2).toLowerCase();
+      const named=code=>{try{return new Intl.DisplayNames([navigator.language||'en'],{type:'language'}).of(code)}catch{return code}};
+      const used=new Map();
+      for(const s of (await manifest.json()).subtitles||[]){
+        const format=formats[String(s.format||'').toLowerCase().replace(/^\./,'')],url=String(s.fetch_url||'').trim();
+        if(!format||!/^\/api\/v2\/downloads\/[^/?#\\]+\/subtitles\/[^#\\]+$/.test(url)||url.includes('..')||url.includes('://'))continue;
+        const language=String(s.language||'').slice(0,12);
+        let label=[language?named(language):'Subtitles',s.forced?'forced':'',s.hearing_impaired?'SDH':''].filter(Boolean).join(' · ');
+        const n=(used.get(label)||0)+1;used.set(label,n);if(n>1)label+=' '+n;
+        result.subtitles.push({language,label:label.slice(0,80),forced:!!s.forced,format,url});
+      }
+      // Reading tracks out of a large file is work for the server. Keep the likely ones.
+      const rank=s=>s.language.toLowerCase().startsWith(home)?0:/^en/i.test(s.language)?1:2;
+      result.subtitles=result.subtitles.map((s,n)=>[rank(s),n,s]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).slice(0,12).map(x=>x[2]);
+      return result;
+    }
+    if(op==='subtitle'){
+      check(/^\/api\/v2\/downloads\/[^/?#\\]+\/subtitles\/[^#\\]+$/.test(args.url)&&!args.url.includes('..'),'Invalid subtitle.');
+      const r=await api(args.url.slice('/api/v2/'.length)),text=await r.text();
+      check(text.length<8e6,'This subtitle file is too large.');
+      const list=JSON.stringify(cues(text,args.format));
+      check(list.length>2&&list.length<1.5e6,'This subtitle file has no readable text.');
+      return {cues:list};
+    }
+    if(op==='fetch'){
+      // Another address of the same server serves a download that the usual address
+      // registered. Name that registration's device. The status stays with its owner.
+      check(/^[\w:.-]{1,200}$/.test(args.device||''),'Invalid device.');
+      return openFile({id:args.id,revision:0,file_size:0},{'X-Silo-Device-Id':args.device});
+    }
     if(op==='complete'){
       await api(path,{revision:args.revision,status:'completed',updated_at:new Date().toISOString()},'PATCH');return {};
     }
@@ -267,8 +342,13 @@
       check(['ready','completed','downloading','queued','preparing'].includes(row.status),'This download is '+row.status+'.');
       if(['queued','preparing'].includes(row.status))return {waiting:true};
       if(row.status==='ready')await api(path,{revision:row.revision,status:'downloading',updated_at:new Date().toISOString()},'PATCH');
+      if(args.elsewhere)return {revision:row.revision,size:String(row.file_size||0),device:session.get('X-Silo-Device-Id')};
+      return openFile(row,{});
+    }
+    throw Error('Unknown download action.');
+    async function openFile(row,as){
       const extra=args.start && args.validator?{Range:'bytes='+args.start+'-','If-Range':args.validator}:{};
-      const r=await api(path+'/file',null,'GET',extra);
+      const r=await api(path+'/file',null,'GET',{...extra,...as});
       const resume=r.status===206;
       if(resume){
         const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get('Content-Range')||'');
@@ -283,7 +363,6 @@
       return {resume,revision:row.revision,size:String(size?size+(resume?args.start:0):row.file_size||0),
         validator:tag&&!tag.startsWith('W/')?tag:r.headers.get('Last-Modified')||''};
     }
-    throw Error('Unknown download action.');
   }
   // At most one block is queued. The page reads the next block while the host
   // decodes and writes the previous one. No paths or arbitrary URLs are supplied by the page.
@@ -330,7 +409,7 @@
       const ticket=++lastAsk;
       asked.set(ticket,false);
       const done=value=>{if(asked.has(ticket))asked.set(ticket,value)};
-      (['playbackTitle','season','versions','sync','speed'].includes(op)?run(op,args,AbortSignal.timeout(45000)):Promise.reject(Error('Unknown request.')))
+      (['playbackTitle','season','versions','sync','speed','extras','subtitle'].includes(op)?run(op,args,AbortSignal.timeout(op==='subtitle'?170000:45000)):Promise.reject(Error('Unknown request.')))
         .then(done,e=>done({error:e.message||'Request failed'}));
       return ticket;
     },

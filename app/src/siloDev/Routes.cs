@@ -79,6 +79,69 @@ namespace Furrow.SiloDev
                 .OrderByDescending(x=>useful(x.Value)).ThenBy(x=>x.Value.ms).FirstOrDefault();
             return best.Key!=null && useful(best.Value)>=useful(current)*1.2?best.Key:null;
         }
+        // Rules come before speed. An address to avoid is used only when nothing else works.
+        internal static Uri ChooseRoute(Uri usual,RouteSpeed current,List<KeyValuePair<Uri,RouteSpeed>> others,Func<Uri,string> rule,bool busy,bool leave){
+            if(current==null || current.error!=null || string.IsNullOrEmpty(current.profile) || rule(usual)=="always")return null;
+            others=others.Where(x=>x.Value!=null && x.Value.error==null && x.Value.profile==current.profile && x.Value.serverId==current.serverId).ToList();
+            var pinned=others.FirstOrDefault(x=>rule(x.Key)=="always").Key;
+            if(pinned!=null)return pinned;
+            others=others.Where(x=>!(busy && rule(x.Key)=="busy")).ToList();
+            if(leave || (busy && rule(usual)=="busy"))
+                return others.OrderByDescending(x=>x.Value.kbps).ThenBy(x=>x.Value.ms).Select(x=>x.Key).FirstOrDefault();
+            return FastestRoute(current,others);
+        }
+        string RouteRule(Uri uri){
+            string rule;
+            return desktopPrefs.routeRules!=null && desktopPrefs.routeRules.TryGetValue(uri.AbsoluteUri,out rule)?rule:null;
+        }
+        void SetRouteRule(Uri uri,string rule){
+            var rules=desktopPrefs.routeRules??new Dictionary<string,string>();
+            if(rule=="always")foreach(var key in rules.Where(x=>x.Value=="always").Select(x=>x.Key).ToList())rules.Remove(key);
+            rules.Remove(uri.AbsoluteUri);
+            if(rule!=null)rules[uri.AbsoluteUri]=rule;
+            if(rule=="busy" && desktopPrefs.busyStart==desktopPrefs.busyEnd){desktopPrefs.busyStart=18;desktopPrefs.busyEnd=23;}
+            desktopPrefs.routeRules=rules;
+        }
+        bool BusyHour(int hour){return desktopPrefs.busyStart!=desktopPrefs.busyEnd && InWindow(desktopPrefs.busyStart,desktopPrefs.busyEnd,hour);}
+        bool Avoided(Uri uri){
+            DateTime until;
+            return routeAvoid.TryGetValue(uri.AbsoluteUri,out until) && until>DateTime.UtcNow;
+        }
+        List<KeyValuePair<Uri,RouteSpeed>> UsableRoutes(){
+            return RouteAddresses().Where(x=>routeSpeeds.ContainsKey(x.AbsoluteUri) && !Avoided(x))
+                .Select(x=>new KeyValuePair<Uri,RouteSpeed>(x,routeSpeeds[x.AbsoluteUri])).ToList();
+        }
+
+        sealed class SpeedSample {
+            public string address {get;set;}
+            public DateTime at {get;set;}
+            public int kbps {get;set;}
+        }
+        List<SpeedSample> speedHistory;
+        string HistoryFile {get{return Path.Combine(home,"route-history.json");}}
+        List<SpeedSample> SpeedHistory {get{
+            if(speedHistory!=null)return speedHistory;
+            try{if(File.Exists(HistoryFile))speedHistory=json.Deserialize<List<SpeedSample>>(File.ReadAllText(HistoryFile));}
+            catch(Exception e){Log("Speed history: "+e.Message);}
+            return speedHistory=(speedHistory??new List<SpeedSample>()).Where(x=>x!=null && x.address!=null && x.kbps>0).ToList();
+        }}
+        void RememberSpeeds(){
+            var list=SpeedHistory;
+            foreach(var pair in routeSpeeds.Where(x=>x.Value.error==null && x.Value.kbps>0))
+                list.Add(new SpeedSample{address=pair.Key,at=DateTime.UtcNow,kbps=pair.Value.kbps});
+            if(list.Count>400)list.RemoveRange(0,list.Count-400);
+            try{SaveJson(HistoryFile,list);}
+            catch(IOException e){Log("Speed history: "+e.Message);}catch(UnauthorizedAccessException e){Log("Speed history: "+e.Message);}
+        }
+        static string Mbps(int kbps){return (kbps/1000.0).ToString(kbps<10000?"0.0":"0");}
+        string RouteHistory(Uri uri){
+            var rows=SpeedHistory.Where(x=>x.address==uri.AbsoluteUri).OrderByDescending(x=>x.at).Take(30).ToList();
+            if(rows.Count==0)return "none yet";
+            var sorted=rows.Select(x=>x.kbps).OrderBy(x=>x).ToList();
+            return string.Join(", ",rows.Take(4).Select(x=>Mbps(x.kbps)+" ("+x.at.ToLocalTime().ToString(x.at.ToLocalTime().Date==DateTime.Today?"HH:mm":"d MMM HH:mm")+")"))+
+                "   ·   typical "+Mbps(sorted[sorted.Count/2])+", lowest "+Mbps(sorted[0])+" Mbps";
+        }
+
         // Older servers have no speed test. Use the last Omega comparison for a day.
         internal static Dictionary<string,int> SavedRouteSpeeds(string entry,DateTime now){
             var result=new Dictionary<string,int>();
@@ -109,15 +172,14 @@ namespace Furrow.SiloDev
         }
         string RouteStatus(Uri uri){
             RouteSpeed speed,current;
-            DateTime until;
             if(!routeSpeeds.TryGetValue(uri.AbsoluteUri,out speed))return measuringRoutes?"Measuring…":"Not measured yet";
             if(speed.error!=null)return speed.error;
             if(!SameOrigin(uri,Home) && routeSpeeds.TryGetValue(Home.AbsoluteUri,out current) && current.error==null){
                 if(speed.serverId!=current.serverId)return "A different Silo server";
                 if(speed.profile!=current.profile)return "Another profile is selected there";
             }
-            if(routeAvoid.TryGetValue(uri.AbsoluteUri,out until) && until>DateTime.UtcNow)return "Could not play there. Trying again later";
-            return speed.kbps>0?(speed.kbps/1000.0).ToString(speed.kbps<10000?"0.0":"0")+" Mbps":"This server has no speed test";
+            if(Avoided(uri))return "Had trouble there. Trying again later";
+            return speed.kbps>0?Mbps(speed.kbps)+" Mbps":"This server has no speed test";
         }
 
         bool RoutesBusy(){
@@ -143,6 +205,7 @@ namespace Furrow.SiloDev
                 if(RoutesBusy() || server!=from || scope!=await SafeScope())return;
                 routeSpeeds.Clear();
                 foreach(var pair in found)routeSpeeds[pair.Key]=pair.Value;
+                RememberSpeeds();
                 FillSavedSpeeds();
                 measuredRoutes=DateTime.UtcNow;measuredFor=scope;
                 PickRoute();
@@ -156,21 +219,21 @@ namespace Furrow.SiloDev
             bestRoute=null;
             if(Home==null || !routeSpeeds.TryGetValue(Home.AbsoluteUri,out current))return;
             routeProfile=current.profile;
-            DateTime until;
-            bestRoute=FastestRoute(current,RouteAddresses().Where(x=>routeSpeeds.ContainsKey(x.AbsoluteUri) &&
-                !(routeAvoid.TryGetValue(x.AbsoluteUri,out until) && until>DateTime.UtcNow))
-                .Select(x=>new KeyValuePair<Uri,RouteSpeed>(x,routeSpeeds[x.AbsoluteUri])).ToList());
+            bestRoute=ChooseRoute(Home,current,UsableRoutes(),RouteRule,BusyHour(DateTime.Now.Hour),Avoided(Home));
         }
         async Task<RouteSpeed> Measure(Func<Task<string>> ask){
             try{return json.Deserialize<RouteSpeed>(await ask());}
             catch(Exception e){return new RouteSpeed{error=e is TimeoutException?e.Message:"Could not measure. "+e.Message};}
         }
+        Task<string> MeasureThere(Uri uri){
+            return UseRoute(uri,RoutesBusy,(view,scope)=>AskPage(view,scope,"speed",new {},RoutesBusy));
+        }
         // Silo's own page signs in with the session saved for that address.
-        async Task<string> MeasureThere(Uri uri){
+        async Task<T> UseRoute<T>(Uri uri,Func<bool> stop,Func<WebView2,string,Task<T>> job){
             using(var view=new WebView2{Size=new Size(1,1),Location=new Point(0,0),TabStop=false,DefaultBackgroundColor=BackColor}){
                 Controls.Add(view);view.SendToBack();
                 await view.EnsureCoreWebView2Async(web.CoreWebView2.Environment);
-                if(RoutesBusy())throw new TimeoutException("Not measured yet");
+                if(stop())throw new TimeoutException("Not measured yet");
                 var core=view.CoreWebView2;
                 core.IsMuted=true;
                 core.Settings.AreHostObjectsAllowed=false;
@@ -189,18 +252,70 @@ namespace Furrow.SiloDev
                 var end=DateTime.UtcNow.AddSeconds(25);
                 while(DateTime.UtcNow<end){
                     await Task.Delay(200);
-                    if(RoutesBusy())throw new TimeoutException("Not measured yet");
+                    if(stop())throw new TimeoutException("Not measured yet");
                     if(failed)throw new TimeoutException("Could not connect");
                     var scope=json.Deserialize<string>(await core.ExecuteScriptAsync("window.frOffline?.scope()||''"))??"";
-                    if(scope!="")return await AskPage(view,scope,"speed",new {},RoutesBusy);
+                    if(scope!="")return await job(view,scope);
                 }
                 throw new TimeoutException("Connect there once to sign in and choose your profile");
             }
         }
 
+        // A stream that keeps running dry can move to another address at the same position.
+        Button stallOffer;
+        Uri stallRoute,routeTarget;
+        DateTime stallUntil;
+        internal string RouteName(Uri uri){
+            int n=Array.IndexOf(OmegaHosts,uri.Host.ToLowerInvariant());
+            return n<0?uri.Host:new[]{"Direct","CDN","CDN 2"}[n];
+        }
+        Uri StallRoute(){
+            RouteSpeed current;
+            if(!desktopPrefs.fastRoute || working || relocating || watchPage==null || !routeSpeeds.TryGetValue(Home.AbsoluteUri,out current) || current.error!=null)return null;
+            var others=UsableRoutes();
+            if(homeServer!=null && !Avoided(Home))others.Add(new KeyValuePair<Uri,RouteSpeed>(Home,current));
+            // Rules still apply, apart from pinning: that address is the one having trouble.
+            bool busy=BusyHour(DateTime.Now.Hour);
+            return others.Where(x=>!SameOrigin(server,x.Key) && x.Value.error==null && x.Value.profile==current.profile && x.Value.serverId==current.serverId &&
+                !(busy && RouteRule(x.Key)=="busy")).OrderByDescending(x=>x.Value.kbps).ThenBy(x=>x.Value.ms).Select(x=>x.Key).FirstOrDefault();
+        }
+        async Task CheckStall(){
+            if(stallOffer!=null && stallOffer.Visible && (watchPage==null || working || localView!=null || DateTime.UtcNow>stallUntil))stallOffer.Hide();
+            if(!desktopPrefs.fastRoute || watchPage==null || localView!=null || !SameOrigin(server,new Uri(web.CoreWebView2.Source)))return;
+            if(await web.ExecuteScriptAsync("window.frRoutes?.stalled()===true")!="true" || IsDisposed)return;
+            stallRoute=StallRoute();
+            Log("Playback keeps buffering. "+(stallRoute==null?"No other address is available.":"Offered another address."));
+            if(stallRoute==null)return;
+            if(stallOffer==null){
+                stallOffer=ShelfButton("",MoveStalled,true);
+                stallOffer.AutoSize=false;stallOffer.Visible=false;Controls.Add(stallOffer);
+            }
+            StyleAction(stallOffer,true);
+            stallOffer.Text="Playback keeps buffering   ·   Try "+RouteName(stallRoute);
+            stallOffer.Size=new Size(Math.Min(ClientSize.Width-24,TextRenderer.MeasureText(stallOffer.Text,stallOffer.Font).Width+44),40);
+            stallOffer.Location=new Point((ClientSize.Width-stallOffer.Width)/2,(caption.Visible?caption.Bottom:0)+14);
+            stallUntil=DateTime.UtcNow.AddSeconds(30);
+            stallOffer.Show();stallOffer.BringToFront();
+        }
+        async void MoveStalled(){
+            stallOffer.Hide();
+            var target=stallRoute;
+            if(target==null || watchPage==null || working || SameOrigin(server,target))return;
+            try{
+                await CarryMoments();
+                if(IsDisposed || watchPage==null)return;
+                routeAvoid[server.AbsoluteUri]=DateTime.UtcNow.AddMinutes(30);
+                routeTarget=target;
+                var moved=await web.ExecuteScriptAsync("window.frRoutes?.move("+json.Serialize(new {root=target.AbsoluteUri,home=server.AbsolutePath})+")===true");
+                if(moved!="true")routeTarget=null;
+                if(web.CanFocus)web.Focus();
+            }catch(InvalidOperationException){routeTarget=null;}
+        }
+
         async Task RouteTick(){
             if(IsDisposed || !WebAvailable || web.CoreWebView2==null)return;
             try{
+                await CheckStall();
                 if(homeServer!=null){await CarryMoments();return;}
                 await DeliverMoments();
                 if(downloadsAtHome && await SafeScope()!=""){downloadsAtHome=false;ShowDownloads();}
@@ -209,6 +324,8 @@ namespace Furrow.SiloDev
                 if(IsDisposed || homeServer!=null)return;
                 if(scope!="" && measuredFor!=null && scope!=measuredFor)ForgetRoutes();
                 var age=DateTime.UtcNow-measuredRoutes;
+                // Rules can follow the clock. A stale speed no longer counts.
+                PickRoute();
                 if(age>RouteAge)bestRoute=null;
                 await OfferRoute();
                 // A test uses real data. Repeat it only while someone is choosing a title.
@@ -240,17 +357,17 @@ namespace Furrow.SiloDev
         // Decide on a navigation to an address other than the current one.
         bool MoveRoute(CoreWebView2NavigationStartingEventArgs e,Uri next){
             if(e.IsRedirected)return false;
-            if(homeServer!=null){
-                if(!SameOrigin(homeServer,next))return false;
-                server=homeServer;homeServer=null;routeTicket++;
+            if(homeServer!=null && SameOrigin(homeServer,next)){
+                server=homeServer;homeServer=null;routeTicket++;routeTarget=null;
                 return true;
             }
-            if(bestRoute==null || working || relocating || !SameOrigin(bestRoute,next) || !next.Fragment.StartsWith("#furrow-route=",StringComparison.Ordinal) ||
-                ItemFromRoute(bestRoute,next.AbsoluteUri)==null || !next.AbsolutePath.Contains("/watch/") || PartyRoute(next.GetLeftPart(UriPartial.Query)))return false;
+            var goal=routeTarget??(homeServer==null?bestRoute:null);
+            if(goal==null || working || relocating || !SameOrigin(goal,next) || !next.Fragment.StartsWith("#furrow-route=",StringComparison.Ordinal) ||
+                ItemFromRoute(goal,next.AbsoluteUri)==null || !next.AbsolutePath.Contains("/watch/") || PartyRoute(next.GetLeftPart(UriPartial.Query)))return false;
             // Falling back keeps the chosen version and does not offer this address again.
-            routePage=new Uri(web.CoreWebView2.Source).GetLeftPart(UriPartial.Query)+next.Fragment;
-            visit=null;
-            homeServer=server;server=bestRoute;
+            routePage=new Uri(HomeAddress(web.CoreWebView2.Source)).GetLeftPart(UriPartial.Query)+next.Fragment;
+            if(homeServer==null){homeServer=server;visit=null;}
+            server=goal;routeTarget=null;
             routeStarted=routeLeaving=false;routeNavigation=e.NavigationId;routeOffer=null;
             FollowRoute(++routeTicket);
             return true;

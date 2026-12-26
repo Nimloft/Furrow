@@ -29,6 +29,15 @@ namespace Furrow.SiloDev
             // Play from the fastest of these addresses, which all reach one server.
             public bool fastRoute {get;set;}
             public List<string> routes {get;set;}
+            // Address to "always" or "busy". Anything else is automatic.
+            public Dictionary<string,string> routeRules {get;set;}
+            public int busyStart {get;set;}
+            public int busyEnd {get;set;}
+            public bool homeDownloads {get;set;}
+            public int quality {get;set;}
+            public double offlineRate {get;set;}
+            public string subtitleLanguage {get;set;}
+            public bool subtitleForced {get;set;}
             public int startHour {get;set;}
             public int endHour {get;set;}
             public int limitKiB {get;set;}
@@ -68,13 +77,22 @@ namespace Furrow.SiloDev
                 if(!File.Exists(PreferencesPath))return;
                 var prefs=json.Deserialize<DesktopPreferences>(File.ReadAllText(PreferencesPath));
                 if(prefs==null)return;
+                Sanitise(prefs);
+                desktopPrefs=prefs;
+            }catch(Exception e){Log("Desktop preferences: "+e.Message);}
+        }
+        // Settings come from a file that anyone can edit or restore.
+        static void Sanitise(DesktopPreferences prefs){
                 var keys=Commands.Keys.Select(k=>Binding(prefs.keys,k)).ToArray();
                 if(!keys.All(ValidBinding) || keys.Distinct().Count()!=keys.Length)prefs.keys=null;
                 if(prefs.servers!=null)prefs.servers=prefs.servers.Where(s=>!string.IsNullOrEmpty(s) && ParseServer(s)!=null).Distinct().Take(20).ToList();
                 if(prefs.routes!=null)prefs.routes=prefs.routes.Where(s=>!string.IsNullOrEmpty(s) && ParseServer(s)!=null).Distinct().Take(20).ToList();
                 prefs.downloadFolder=LocalFolder(prefs.downloadFolder);
-                desktopPrefs=prefs;
-            }catch(Exception e){Log("Desktop preferences: "+e.Message);}
+                if(prefs.routeRules!=null)prefs.routeRules=prefs.routeRules.Where(x=>ParseServer(x.Key)!=null && (x.Value=="always" || x.Value=="busy")).Take(20).ToDictionary(x=>x.Key,x=>x.Value);
+                prefs.busyStart=Math.Max(0,Math.Min(23,prefs.busyStart));prefs.busyEnd=Math.Max(0,Math.Min(23,prefs.busyEnd));
+                prefs.startHour=Math.Max(0,Math.Min(23,prefs.startHour));prefs.endHour=Math.Max(0,Math.Min(23,prefs.endHour));
+                prefs.quality=Math.Max(0,Math.Min(Qualities.Length-1,prefs.quality));
+                if(!(prefs.offlineRate>=.75 && prefs.offlineRate<=2))prefs.offlineRate=0;
         }
         void SaveDesktopPreferences(){
             try{Directory.CreateDirectory(home);SaveJson(PreferencesPath,desktopPrefs);}

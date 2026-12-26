@@ -6,6 +6,10 @@
 
 - **F2 → Servers → Play from the fastest address** is for one Silo server with several addresses, such as direct and CDN. Furrow tests the addresses you include and opens each title on the fastest, then returns to your usual address after playback. It is off by default.
 - Every address keeps its own sign-in. Connect to each one once and choose the same profile. Furrow checks that both match before using an address, and plays on your usual address if another one fails.
+- If a stream keeps buffering, Furrow offers another address and continues from the same position. Select the message, or press **View** on a gamepad.
+- Choose **Always play from here** or **Avoid during busy hours** for each address.
+- **F2 → Servers** shows recent speeds for each address, with the typical and lowest result.
+- Downloads can come from the fastest address too. If that fails, the download continues from your usual address.
 
 ### Downloads
 
@@ -16,12 +20,21 @@
 - **F2 → Downloads → Change download folder** moves saved files to another folder or drive. The originals stay until the copy is complete.
 - Episodes are grouped by show. **Remove watched** clears finished titles once their progress has synced.
 - Gamepad triggers change the volume of a downloaded title.
+- Text subtitles are saved with a download and shown offline. Press **C**, or **Y** on a gamepad, to change them. Image subtitles such as PGS are not supported.
+- **Skip intro**, **Skip recap** and **Skip credits** work offline when Silo has the times. Press **S**, or **A** on a gamepad.
+- Play downloads at 0.75× to 2× without changing the pitch. Press **<** or **>** to change speed.
+- **F2 → Downloads → Season and Smart quality** picks 4K, 1080p, 720p or the smallest file for whole seasons and Smart Downloads.
 
 ### Plan, recaps and moments
 
 - Tonight’s Pick, Finish by and Channels use films from the whole library, not only the Home rows. Large libraries use a sample of about 1,000 films. Home rows are used if the library cannot be read.
 - **Previously On** keeps a recap for each show you watch, up to 40.
 - Export saved moments to a file and import them on another PC or after a reset.
+
+### Backup and test report
+
+- **F2 → Desktop → Save a backup** keeps settings, shortcuts, server addresses and the open profile’s moments in one file. Sign-ins and downloads are not included.
+- **Copy a test report** collects address speeds, download counts, versions and recent errors. Server addresses and sign-in details are removed.
 
 ### Updates
 

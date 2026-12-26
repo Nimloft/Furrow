@@ -15,6 +15,7 @@ namespace Furrow.SiloDev
         {
             static int brightness=172;
             static int version = 1;
+            static string fileStarts="";
             static bool registered,completed,synced,watchedFirst,smartFixture;
             // Two addresses of one server. The second is faster.
             static string routeProfile,quickProfile,routeStarts="";
@@ -80,7 +81,14 @@ namespace Furrow.SiloDev
                         var id=new {id="receipt",content_id="movie:sample",media_file_id="42",file_size=2184949198L,device_id="fixture",status=completed?"completed":"ready",revision=1,quality="original"};
                         object dataBody=new {};
                         bool file=request.Contains("/file ") && request.Contains("/api/v2/downloads/");
-                        if(request.Contains("capabilities"))dataBody=new {enabled=true,download_allowed=true,season_download=true};
+                        if(file)fileStarts+=quick?identity.Contains("X-Silo-Device-Id: fixture")?"B":"?":"A";
+                        bool subtitle=request.Contains("/api/v2/downloads/") && request.Contains("/subtitles/");
+                        if(request.Contains("/manifest ")){
+                            var place=request.Split(' ')[1].Replace("/manifest","/subtitles/");place=place.Substring(place.IndexOf("/api/v2/"));
+                            dataBody=new {subtitles=new[]{new {language="en",format="srt",fetch_url=place+"1"},new {language="fr",format="pgs",fetch_url=place+"2"},
+                                new {language="de",format="ass",fetch_url="https://example.com/api/v2/downloads/x/subtitles/3"}}};
+                        }
+                        else if(request.Contains("capabilities"))dataBody=new {enabled=true,download_allowed=true,season_download=true};
                         else if(request.Contains("/catalog/items/movie-preview"))dataBody=new {year=2012,overview="Catalogue description",backdrop_url="/poster"};
                         else if(request.Contains("/catalog?source=query")){
                             bool more=!request.Contains("cursor=next");
@@ -108,7 +116,7 @@ namespace Furrow.SiloDev
                                     file_size=1024,device_id="fixture",status="completed",revision=1,quality="original"});
                             dataBody=new {items=rows,page=new {has_more=false}};
                         }
-                        byte[] content=file?TestVideo():
+                        byte[] content=file?TestVideo():subtitle?Encoding.UTF8.GetBytes("1\r\n00:00:00,500 --> 00:00:50,000\r\n<b>Saved</b> line </script>\r\n"):
                             Encoding.UTF8.GetBytes(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(dataBody));
                         var responseCode="200 OK";
                         if(file && range){

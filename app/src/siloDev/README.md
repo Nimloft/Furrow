@@ -51,6 +51,8 @@ validator. Otherwise the file starts again.
 `frOffline.start` owns the single transfer slot and cancels the previous job.
 Use `frOffline.ask` for lookups and progress sync that must not end a transfer.
 Records can change during playback, so update them with `UpdateRecord`.
+`OfflineExtras.cs` saves subtitles (`<id>.<n>.cues`) and skip points beside a
+download. `LocalPlayer.html` is the offline player.
 `DownloadFolder.cs` moves the shelf and `OfflineSync.cs` sends offline progress.
 
 ### Smart Downloads
@@ -106,9 +108,9 @@ before launching the new executable. Use -Release -Version 1.1.0 with Inno Setup
 
 ## Troubleshooting
 
-Shift+F2 → Troubleshooting has Integration health, Copy diagnostics and Open log
+Shift+F2 → Troubleshooting has Integration health, Copy test report and Open log
 folder. The log is Logs\furrow.log in the profile folder, rotated at 1 MiB,
-with signed links and tokens redacted. Copy diagnostics adds versions,
+with signed links and tokens redacted. Copy test report adds versions,
 settings and hook health, removes the server address, and puts the result
 on the clipboard for an issue. To check a server's Silo web client for
 missing hooks without opening Furrow, run

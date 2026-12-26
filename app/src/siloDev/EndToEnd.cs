@@ -362,8 +362,9 @@ namespace Furrow.SiloDev
                 var p=f.desktopPrefs;
                 Check(InWindow(22,6,23) && InWindow(22,6,3) && !InWindow(22,6,6) && InWindow(0,0,15),"overnight download schedule and all-day window");
                 p.startHour=(DateTime.Now.Hour+3)%24;p.endHour=(p.startHour+1)%24;
-                f.testAnswers.Enqueue(true);Shelf(f,"Queue season");
+                p.quality=2;f.testAnswers.Enqueue(true);Shelf(f,"Queue season");
                 await Until(()=>!f.working && f.ReadQueue().files.Count==4,"season stored in profile queue");
+                Check(f.ReadQueue().files.All(x=>x.quality=="1080") && f.QualityName=="1080p where available","season quality is stored with the queue");p.quality=0;
                 Shelf(f,"Move up");
                 Check(f.ReadQueue().files[0].item=="episode:2","reorder queued episodes");
                 Shelf(f,"Pause queue");
@@ -440,6 +441,16 @@ namespace Furrow.SiloDev
                     pick(speed(60000,5),speed(400000,1),speed(400000,1))==null && pick(speed(10000,5),speed(11000,1),speed(9000,1))==null,"fastest address counts only useful speed");
                 var foreign=speed(90000,1);foreign.serverId="x";var other=speed(90000,1);other.profile="x";var failed=speed(90000,1);failed.error="no";
                 Check(pick(speed(10000,5),foreign,other)==null && pick(speed(10000,5),failed,null)==null && pick(failed,speed(90000,1),null)==null,"other servers, profiles and failed tests are never chosen");
+                var rules=new Dictionary<Uri,string>();var usual=new Uri("https://usual.example/");
+                Func<Uri,string> rule=uri=>rules.ContainsKey(uri)?rules[uri]:null;
+                Func<bool,bool,Uri> choose=(busy,leave)=>ChooseRoute(usual,speed(10000,5),new List<KeyValuePair<Uri,RouteSpeed>>{
+                    new KeyValuePair<Uri,RouteSpeed>(one,speed(9000,5)),new KeyValuePair<Uri,RouteSpeed>(two,speed(30000,5))},rule,busy,leave);
+                Check(choose(false,false)==two && choose(false,true)==two,"automatic address choice");
+                rules[two]="busy";Check(choose(false,false)==two && choose(true,false)==null && choose(true,true)==one,"busy hours leave an address out");
+                rules[usual]="busy";Check(choose(true,false)==one,"busy hours leave the usual address when another works");
+                rules[usual]="always";Check(choose(true,true)==null,"the usual address can be pinned");
+                rules.Clear();rules[one]="always";Check(choose(true,false)==one,"a slower address can be pinned");
+                Check(HideAddresses("a.example cdn.a.example A.EXAMPLE",new[]{"a.example","cdn.a.example"})=="<address 1> <address 2> <address 1>","report names addresses without showing them");
                 var now=DateTime.UtcNow;
                 var saved=SavedRouteSpeeds(now.ToString("u")+"    silo.cdn.ompremium.cc    140 / 720.5 / — Mbps",now);
                 Check(saved.Count==2 && saved["silo.cdn.ompremium.cc"]==720500 && SavedRouteSpeeds(now.AddDays(-2).ToString("u")+"    x    1 / 2 / 3 Mbps",now).Count==0,"recent Omega speeds are a fallback");
@@ -462,6 +473,14 @@ namespace Furrow.SiloDev
                     quickProfile="one";f.ForgetRoutes();f.routeRetry=DateTime.MinValue;
                     await Until(()=>f.bestRoute==fast && f.routeOffer!=null,"the faster address is offered");
                     Console.WriteLine("Measured: "+f.RouteStatus(home)+" and "+f.RouteStatus(fast));
+                    Check(f.SpeedHistory.Any(x=>x.address==fast.AbsoluteUri) && f.RouteHistory(fast).Contains("typical") && File.Exists(f.HistoryFile),"speed history is kept");
+                    f.SetRouteRule(fast,"busy");f.SaveDesktopPreferences();f.ReadDesktopPreferences();p=f.desktopPrefs;
+                    Check(f.RouteRule(fast)=="busy" && p.busyStart==18 && p.busyEnd==23,"address rules persist");
+                    f.SetRouteRule(fast,"always");f.SetRouteRule(home,"always");
+                    Check(f.RouteRule(fast)==null && f.RouteRule(home)=="always","only one address is pinned");
+                    f.SetRouteRule(home,null);
+                    var report=await f.TestReport();
+                    Check(report.Contains("Fastest address: on") && report.Contains("<address ") && !report.Contains(home.Host),"test report hides every address");
                     Exception failure=null;bool opened=false;
                     using(var inspect=new Timer{Interval=100}){
                         inspect.Tick+=delegate{
@@ -471,7 +490,7 @@ namespace Furrow.SiloDev
                             try{
                                 var body=(BufferedFlow)dialog.Controls.Find("Preferences",true).Single();
                                 CheckRows(body);
-                                opened=body.Controls.OfType<ToggleSwitch>().Count(t=>t.Checked)==2 && body.Controls.OfType<Label>().Any(l=>l.Text==f.RouteStatus(fast));
+                                opened=body.Controls.OfType<ToggleSwitch>().Count(t=>t.Checked)==3 && body.Controls.OfType<Label>().Any(l=>l.Text==f.RouteStatus(fast));
                                 CapturePanel(dialog,"FastestAddress");
                             }catch(Exception e){failure=e;}
                             finally{dialog.Close();}
@@ -500,19 +519,75 @@ namespace Furrow.SiloDev
                     await Until(()=>f.homeServer==null && f.server==home && f.downloadPanel!=null && !f.working,"Downloads returns to the usual address");
                     Check(f.CurrentItem()=="movie:9" && f.carried.Count==0 && !File.Exists(f.CarriedFile) &&
                         await core.ExecuteScriptAsync("JSON.parse(localStorage.getItem('furrow.studio.1.'+frOffline.scope())).moments.some(m=>m.id==='movie:9'&&m.time===12)")=="true","moments return with playback");
+                    bool wasRegistered=registered,wasCompleted=completed;
+                    Check(f.DownloadRoute()==fast,"downloads can use the faster address");
+                    fileStarts="";f.Work(()=>f.QueueMovie("movie:sample"));
+                    await Until(()=>!f.working && f.Records().Any(d=>d.item=="movie:sample" && d.ready),"download from the faster address");
+                    var copy=f.Records().Single(d=>d.item=="movie:sample");
+                    Check(fileStarts=="B" && new FileInfo(f.MediaFile(copy)).Length==TestVideo().Length,"the faster address served the whole file "+fileStarts);
+                    f.Work(()=>f.DeleteDownload(copy));
+                    await Until(()=>!f.working && !f.Records().Any(),"remove the fast download");
+                    Check(Directory.GetFiles(f.shelf,"*.cues").Length==0,"removing a download removes its subtitles");
+                    registered=wasRegistered;completed=wasCompleted;
                     f.CloseDownloads();
+
+                    routeStarts="";
+                    await play("movie:7");
+                    await Until(()=>f.homeServer==home && f.routeStarted && f.watchPage!=null,"play on the faster address again");
+                    await core.ExecuteScriptAsync("frRoutes.stalled=()=>{frRoutes.stalled=()=>false;return true}");
+                    await Until(()=>f.stallOffer!=null && f.stallOffer.Visible,"buffering offers another address");
+                    Check(f.stallOffer.Text.Contains("Try ") && f.stallRoute==home,"the offer names the next address");
+                    f.stallOffer.PerformClick();
+                    await Until(()=>f.homeServer==null && f.server==home && f.watchPage!=null && routeStarts=="BA","playback moves after the offer is accepted");
+                    Check(f.CurrentItem()=="movie:7" && f.Avoided(fast) && f.bestRoute==null,"the buffering address is left alone");
+                    f.routeAvoid.Clear();
+                    await core.ExecuteScriptAsync("history.pushState({},null,'/item/movie:sample')");
+                    await Until(()=>f.watchPage==null && f.bestRoute==fast,"the address is available again");
 
                     routeStarts="";quickBroken=true;
                     await play("movie:8");
                     await Until(()=>f.homeServer==null && routeStarts=="A" && f.watchPage!=null,"a failed address plays on the usual one");
-                    Check(f.server==home && f.CurrentItem()=="movie:8" && f.bestRoute==null && f.RouteStatus(fast).StartsWith("Could not play"),"a failed address is left alone");
+                    Check(f.server==home && f.CurrentItem()=="movie:8" && f.bestRoute==null && f.RouteStatus(fast).StartsWith("Had trouble"),"a failed address is left alone");
                     await core.ExecuteScriptAsync("history.pushState({},null,'/item/movie:sample')");
                     await Until(()=>f.watchPage==null,"leave the fallback player");
                 }finally{
-                    routeProfile=null;quickBroken=false;p.fastRoute=false;p.routes=null;p.page=null;f.ForgetRoutes();f.SaveDesktopPreferences();
+                    routeProfile=null;quickBroken=false;p.fastRoute=false;p.routes=null;p.routeRules=null;p.busyStart=p.busyEnd=0;p.page=null;f.ForgetRoutes();f.SaveDesktopPreferences();
                     quick.Stop();
                     File.WriteAllText(shelfFile,lastShelf);
                 }
+            }
+            static async Task PlayerExtras(Furrow f,Download d){
+                var core=f.localView.CoreWebView2;d=f.ReadRecord(f.RecordFile(d));
+                Check(d.extras==ExtrasDone && d.markers.Length==2 && f.LocalSubtitles(d).Single().language=="en","subtitles and skip points saved with a download");
+                Check(await core.ExecuteScriptAsync("subs.options.length===2&&subs.value==='-1'&&rate.value==='1'")=="true","offline subtitle and speed choices");
+                await core.ExecuteScriptAsync("v.muted=true;v.pause();v.currentTime=1.2");
+                await WaitFor(core,"!skip.hidden&&skip.textContent==='Skip intro'");
+                f.PlayerAction("subs");
+                await WaitFor(core,"text?.mode==='showing'&&text.cues.length===1");
+                Check(await core.ExecuteScriptAsync("text.cues[0].text==='<b>Saved</b> line'")=="true","saved subtitles appear offline");
+                using(var shot=File.Create(Path.Combine(reportDir,"OfflinePlayer.png")))
+                    await core.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,shot);
+                f.PlayerAction("accept");
+                await WaitFor(core,"v.currentTime>=3&&skip.hidden");
+                Check(true,"skip intro offline");
+                await core.ExecuteScriptAsync("v.pause();setRate(1.5)");
+                await Until(()=>f.desktopPrefs.offlineRate==1.5 && f.desktopPrefs.subtitleLanguage=="en","speed and subtitle language are remembered");
+                Check(await core.ExecuteScriptAsync("v.playbackRate===1.5&&v.preservesPitch")=="true" && f.LocalSource(d).Contains("\"pick\":0"),"the next title uses the same choices");
+                await core.ExecuteScriptAsync("setRate(1);setSubs(-1);v.currentTime=0;v.muted=false");
+                await Until(()=>f.desktopPrefs.offlineRate==1 && f.desktopPrefs.subtitleLanguage=="","offline choices reset");
+                await BackupTests(f);
+            }
+            static async Task BackupTests(Furrow f){
+                var p=f.desktopPrefs;var folder=p.downloadFolder;int limit=p.limitKiB;
+                p.limitKiB=2048;
+                var text=await f.CreateBackup();
+                Check(p.limitKiB==2048 && text.Contains("\"furrow\":\"backup\"") && !text.Contains("Authorization") && !text.Contains(f.home.Replace("\\","\\\\")),"backup leaves out sign-ins and PC folders");
+                p.limitKiB=0;p.x=77;
+                Check((await f.RestoreBackup(text)).StartsWith("Settings") && f.desktopPrefs.limitKiB==2048 && f.desktopPrefs.x==77 && f.desktopPrefs.downloadFolder==folder,"restore keeps this PC's window and folder");
+                bool refused=false;
+                try{await f.RestoreBackup("{\"furrow\":\"moments\"}");}catch(InvalidDataException){refused=true;}
+                Check(refused && f.desktopPrefs.limitKiB==2048,"other files are refused without changes");
+                f.desktopPrefs.limitKiB=limit;f.SaveDesktopPreferences();
             }
             static async Task FolderTests(Furrow f){
                 var start=f.DownloadRoot;
@@ -600,6 +675,7 @@ namespace Furrow.SiloDev
                 f.PlayLocal(first);
                 await Until(()=>f.localView!=null && f.localView.CoreWebView2!=null,"offline autoplay player ready");
                 await WaitFor(f.localView.CoreWebView2,"v.readyState>=2");
+                await PlayerExtras(f,first);
                 f.StartEpisodes(2,false);
                 await f.localView.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
                     f.json.Serialize(new {expression="v.currentTime=59.7;v.play()",userGesture=true}));

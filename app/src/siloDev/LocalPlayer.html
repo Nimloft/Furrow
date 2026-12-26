@@ -1,0 +1,83 @@
+<!doctype html><meta charset=utf-8>
+<style>:root{color-scheme:dark}body{margin:0;background:@BASE@;color:white;overflow:hidden}video{width:100vw;height:100vh;display:block}
+button,select{border:1px solid #ffffff30;border-radius:7px;background:@PANEL@e8;color:@TEXT@;padding:9px 16px;font:14px Segoe UI}
+.bar{position:fixed;top:18px;left:20px;right:20px;display:flex;gap:10px;pointer-events:none;transition:opacity .15s}.bar>*{pointer-events:auto}
+.bar.hidden{opacity:0}.bar.hidden>*{pointer-events:none}#back{margin-right:auto}select{max-width:240px;padding:9px 10px}
+#skip{position:fixed;right:32px;bottom:96px;padding:12px 22px;font-size:16px}
+video::cue{font-family:Segoe UI;background:#000a}
+@media(max-width:560px){select{display:none}#skip{right:14px;bottom:64px;padding:8px 14px;font-size:14px}}
+[hidden]{display:none!important}</style>
+<video controls playsinline></video>
+<div class=bar><button id=back>← Downloads</button><select id=subs aria-label="Subtitles" hidden></select><select id=rate aria-label="Playback speed"></select></div>
+<button id=skip hidden></button><script>
+const v=document.querySelector('video'),send=value=>chrome.webview.postMessage(value),$=id=>document.getElementById(id);
+const bar=document.querySelector('.bar'),back=$('back'),subs=$('subs'),rate=$('rate'),skip=$('skip'),rates=[.75,1,1.25,1.5,1.75,2];
+let extras={markers:[],tracks:[]},text,hide,target=null;
+function report(){if(Number.isFinite(v.duration))send(JSON.stringify([v.currentTime,v.duration,+v.paused]))}
+function reveal(){
+  bar.classList.remove('hidden');clearTimeout(hide);
+  hide=setTimeout(()=>{if(!bar.matches(':focus-within,:hover'))bar.classList.add('hidden')},3000);
+}
+addEventListener('pointermove',reveal);bar.addEventListener('focusin',reveal);bar.addEventListener('focusout',reveal);reveal();
+back.onclick=()=>{report();send('back')};
+for(const n of rates)rate.add(new Option(n===1?'Normal speed':n+'×',n));
+function setRate(n,tell=true){
+  n=rates.includes(n)?n:1;rate.value=n;v.preservesPitch=true;v.defaultPlaybackRate=v.playbackRate=n;
+  if(tell)send('rate:'+n);
+}
+rate.onchange=()=>{setRate(+rate.value);v.focus()};
+function setSubs(n){
+  subs.value=n;if(text)text.mode='disabled';
+  send('subs:'+n);reveal();
+}
+subs.onchange=()=>{setSubs(+subs.value);v.focus()};
+// The shell answers a choice with its saved cues. Ignore an answer for an earlier title.
+function showCues(src,n,cues){
+  if(src!==v.src||+subs.value!==n)return;
+  text??=v.addTextTrack('subtitles','Furrow');text.mode='showing';
+  for(const c of [...text.cues])text.removeCue(c);
+  for(const [from,to,line] of cues)if(to>from){
+    const cue=new VTTCue(from,to,line);
+    cue.line=-(line.split('\n').length+2); // Stay clear of the playback controls.
+    text.addCue(cue);
+  }
+}
+function cycleSubs(){if(!subs.hidden)setSubs((+subs.value+2)%(extras.tracks.length+1)-1)}
+function markers(){
+  const t=v.currentTime,m=extras.markers.find(m=>t>=m.start&&t<m.end-1);
+  let label='';target=null;
+  if(m&&v.duration>0){
+    const last=m.end>=v.duration-10;
+    if(m.kind==='credits'||m.kind==='preview'){
+      if(!last){label=m.kind==='credits'?'Skip credits':'Skip preview';target=m.end}
+      else if(extras.next){label='Next episode';target=v.duration}
+    }else{label=m.kind==='recap'?'Skip recap':'Skip intro';target=m.end}
+  }
+  skip.hidden=!label;if(label&&skip.textContent!==label)skip.textContent=label;
+}
+function skipNow(){if(skip.hidden||target==null)return false;if(v.paused&&target>=v.duration)v.play().catch(()=>{});v.currentTime=Math.min(target,v.duration);skip.hidden=true;v.focus();return true}
+skip.onclick=skipNow;
+function accept(){if(!skipNow()){if(v.paused)v.play().catch(()=>{});else v.pause()}}
+addEventListener('keydown',e=>{
+  reveal();
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target.matches('select'))return;
+  const key=e.key.toLowerCase();
+  if(key==='c')cycleSubs();
+  else if(key==='s')skipNow();
+  else if(e.key==='<'||e.key==='>')setRate(rates[Math.max(0,Math.min(rates.length-1,rates.indexOf(+rate.value)+(e.key==='>'?1:-1)))]);
+});
+function loadEpisode(src,resume,more){
+  extras=more;skip.hidden=true;
+  // A disabled track has no cue list.
+  if(text){text.mode='hidden';for(const c of [...text.cues])text.removeCue(c);text.mode='disabled'}
+  subs.replaceChildren(new Option('Subtitles off',-1),...more.tracks.map((t,n)=>new Option(t,n)));
+  subs.hidden=!more.tracks.length;subs.value=more.pick;
+  v.onloadedmetadata=()=>{v.currentTime=resume;v.play().catch(()=>{})};
+  v.src=src;setRate(more.rate,false);
+  if(more.pick>=0)send('subs:'+more.pick);
+}
+v.ontimeupdate=()=>{report();markers()};v.onpause=report;v.onseeked=markers;
+v.onended=()=>{report();send('ended')};
+v.onerror=()=>send('error');
+@LOAD@;
+</script>

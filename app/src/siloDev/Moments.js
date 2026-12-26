@@ -102,6 +102,12 @@
     render(tab);message(added.length+(added.length===1?' moment':' moments')+' imported'+(pictures?'.':' without pictures. Storage is full.'));
     return added.length;
   }
+  function restoreQuietly(text){
+    if(!ready())throw Error('Select a Silo profile first.');
+    const data=JSON.parse(text);
+    if(data?.furrow!=='moments'||!Array.isArray(data.moments))throw Error('Invalid moments.');
+    return adopt(JSON.stringify({moments:data.moments.slice(0,5000).reverse()}),JSON.parse(scope())[2]);
+  }
   function chooseBackup(){
     const input=el('input'),owner=key;input.type='file';input.accept='.json,application/json';
     input.onchange=async()=>{
@@ -284,5 +290,5 @@
     if(key)sessionStorage.removeItem(key);
     key=null;queue=null;db=null;fresh=[];recap=null;
   });
-  window.frMoments={open,tick,mark,release,carry,adopt,busy,restore:importMoments};
+  window.frMoments={open,tick,mark,release,backup:()=>ready()?JSON.stringify({furrow:'moments',version:1,moments:db.moments}):'',carry,adopt,busy,restoreQuietly,restore:importMoments};
 })();
