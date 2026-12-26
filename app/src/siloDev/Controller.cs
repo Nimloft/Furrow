@@ -28,6 +28,7 @@ namespace Furrow.SiloDev
             TaskbarInit();
             InstallSmartDownloads();
             InstallProgressSync();
+            InstallRoutes();
             padTimer.Tick+=delegate{
                 if(!Enabled || ActiveForm!=this){held=null;padTimer.Interval=1000;return;}
                 try{

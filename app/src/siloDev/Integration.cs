@@ -34,15 +34,12 @@ namespace Furrow.SiloDev
                 Resource("Logo", true) + "," + Resource("CompactLogo",true) + ")";
         }
 
-        async System.Threading.Tasks.Task InstallIntegration(CoreWebView2 core)
-        {
-            // Use Silo's device metadata contract. Keep the web client's device
-            // ID and settings family, including when switching profiles.
+        void IdentifyClient(CoreWebView2 core,Func<Uri> root){
             foreach(var kind in new[]{CoreWebView2WebResourceContext.Fetch,CoreWebView2WebResourceContext.XmlHttpRequest})
                 core.AddWebResourceRequestedFilter("*/api/v*/*",kind,CoreWebView2WebResourceRequestSourceKinds.Document);
             core.WebResourceRequested+=(sender,e)=>{
                 Uri target;
-                if(!Uri.TryCreate(e.Request.Uri,UriKind.Absolute,out target) || !SameOrigin(server,target) ||
+                if(!Uri.TryCreate(e.Request.Uri,UriKind.Absolute,out target) || !SameOrigin(root(),target) ||
                     !(target.AbsolutePath.Contains("/api/v2/") || target.AbsolutePath.Contains("/api/v1/")))return;
                 var headers=e.Request.Headers;
                 headers.SetHeader("X-Silo-Device-Name","Furrow");
@@ -50,6 +47,12 @@ namespace Furrow.SiloDev
                 headers.SetHeader("X-Silo-Client","Furrow");
                 headers.SetHeader("X-Silo-Client-Version",BuildVersion.ToString(3));
             };
+        }
+        async System.Threading.Tasks.Task InstallIntegration(CoreWebView2 core)
+        {
+            // Use Silo's device metadata contract. Keep the web client's device
+            // ID and settings family, including when switching profiles.
+            IdentifyClient(core,()=>server);
             InstallHome(core);
             // Run the shell synchronously at DOM readiness, before the first frame
             // of a client-rendered library. The route-specific overlay stays separate.

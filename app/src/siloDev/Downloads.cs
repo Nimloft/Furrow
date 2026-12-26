@@ -162,18 +162,20 @@ namespace Furrow.SiloDev
         // Ask the page something without ending the transfer that owns the job slot.
         async Task<Reply> Ask(string scope,string op,object args){
             if(scope=="" || scope!=await CurrentScope())throw new Exception("Select your Silo profile and reopen Downloads.");
+            var reply=json.Deserialize<Reply>(await AskPage(web,scope,op,args));
+            if(reply.error!=null)throw new Exception(reply.error);
+            return reply;
+        }
+        async Task<string> AskPage(Microsoft.Web.WebView2.WinForms.WebView2 view,string scope,string op,object args,Func<bool> stop=null){
             var script="window.frOffline.ask("+json.Serialize(op)+",Object.assign("+json.Serialize(args)+",{scope:"+json.Serialize(scope)+"}))";
             int ticket;
-            if(!int.TryParse(await web.ExecuteScriptAsync(script),out ticket))throw new Exception("Downloads are unavailable on this page.");
+            if(!int.TryParse(await view.ExecuteScriptAsync(script),out ticket))throw new Exception("Downloads are unavailable on this page.");
             var end=DateTime.UtcNow.AddSeconds(60);
             while(!IsDisposed && DateTime.UtcNow<end){
-                var result=await web.ExecuteScriptAsync("window.frOffline?.answer("+ticket+")");
+                if(stop!=null && stop())throw new TimeoutException("Not measured yet");
+                var result=await view.ExecuteScriptAsync("window.frOffline?.answer("+ticket+")");
                 if(result=="null")throw new Exception("Page changed. Try again.");
-                if(result!="false"){
-                    var reply=json.Deserialize<Reply>(result);
-                    if(reply.error!=null)throw new Exception(reply.error);
-                    return reply;
-                }
+                if(result!="false")return result;
                 await Task.Delay(40);
             }
             throw new Exception("Silo did not reply. Try again.");
@@ -625,6 +627,12 @@ namespace Furrow.SiloDev
         }
         async void ShowDownloads(){
             if(omegaPanel!=null || localView!=null || downloadPanel!=null)return;
+            if(homeServer!=null){
+                var watching=CurrentItem();
+                downloadsAtHome=true;
+                ReturnHome(new Uri(server,server.AbsolutePath.TrimEnd('/')+"/"+(watching==null?"":"item/"+Uri.EscapeDataString(watching))).AbsoluteUri);
+                return;
+            }
             keepWatching.Hide();
             ExitMini();
             miniButton.Visible=false;

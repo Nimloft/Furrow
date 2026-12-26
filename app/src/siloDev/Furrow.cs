@@ -326,7 +326,9 @@ namespace Furrow.SiloDev
             try
             {
                 Directory.CreateDirectory(home);
-                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(home, "Browser"));
+                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(home, "Browser"),
+                    // A title can open on another address, where nothing has been clicked yet.
+                    new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
                 if (IsDisposed) return;
                 await web.EnsureCoreWebView2Async(env);
                 if (IsDisposed) return;
@@ -359,11 +361,15 @@ namespace Furrow.SiloDev
                 await InstallIntegration(core);
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(Resource("Streaming",false));
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(Resource("Offline",false));
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(Resource("Routes",false));
                 core.NavigationStarting += (s, e) => {
                     Uri next;
                     if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out next) || !SameOrigin(server, next))
                     {
+                        if (next != null && MoveRoute(e, next)) return;
                         e.Cancel = true;
+                        if (next != null && !e.IsRedirected) RouteRefused(next);
+                        if (homeServer != null) { if (e.IsRedirected) BeginInvoke(new Action(() => RouteFailed("redirected"))); return; }
                         if (e.IsRedirected)
                             ShowSetup("Redirect blocked. Enter the final Silo server address directly.");
                     }
@@ -379,6 +385,7 @@ namespace Furrow.SiloDev
                     }
                 };
                 core.NavigationCompleted += (s, e) => {
+                    if (RouteCompleted(e)) return;
                     if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                     {
                         Log("Navigation failed: " + e.WebErrorStatus + " (HTTP " + e.HttpStatusCode + ")");
@@ -390,9 +397,9 @@ namespace Furrow.SiloDev
                         if(splash.Visible)RevealWhenReady(startupTicket);
                         LogMissingHooks();
                         try {
-                            if(server!=null && server.AbsoluteUri!=forgottenServer){
-                                File.WriteAllText(ServerFile,server.AbsoluteUri);
-                                RememberServer(server);
+                            if(server!=null && Home.AbsoluteUri!=forgottenServer){
+                                File.WriteAllText(ServerFile,Home.AbsoluteUri);
+                                RememberServer(Home);
                             }
                         }
                         catch (IOException) { Text = AppName+" | Could not save server"; }
@@ -445,6 +452,7 @@ namespace Furrow.SiloDev
             CloseKeyboard();CloseDownloads();
             if(working)PauseDownload();
             server = next;
+            homeServer=null;routeTicket++;downloadsAtHome=false;ForgetRoutes();
             forgottenServer=null;
             AcceptButton = null;
             startupTicket++;

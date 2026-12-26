@@ -14,6 +14,17 @@ and sign in inside Furrow. If Home already shows your library, the
 development build is connected. The development and installed builds
 have separate Windows profiles. Credentials do not belong in the repository.
 
+### Play from the fastest address
+
+If one Silo server has several addresses, such as direct and CDN:
+
+1. Connect to each address once, sign in and choose the same profile. Finish on the address you want to use normally.
+2. Open **F2 → Servers**, turn on **Play from the fastest address** and include the others.
+
+Furrow uses Silo's own speed test, up to 20 MB for each address, while you browse titles. It repeats after ten minutes at the earliest and skips metered connections. A title opens on another address only when that address is at least 20% faster in a way playback can use. Speed above the highest bitrate Silo would send does not count. On servers without a speed test, Furrow uses an Omega comparison from the last day.
+
+After playback Furrow returns to your usual address, where downloads and moments are kept. The next episode stays on the address already playing. Watch Party, channels, recap replays and titles with an automatic Intermission timer also stay on the usual address. **Ctrl+Shift+I** shows which address is playing.
+
 ### Omega routes
 
 On detected Omega servers choose **Menu → Compare speeds** or **Settings → Playback → Connection → Compare speeds** for live route speeds and ping. Use **Shift+F2 → Omega routes and recovery** or **Ctrl+Shift+R** during playback to review saved results. Choose **Select** and confirm to change routes. You may need to sign in again.

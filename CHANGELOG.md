@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fastest address
+
+- **F2 → Servers → Play from the fastest address** is for one Silo server with several addresses, such as direct and CDN. Furrow tests the addresses you include and opens each title on the fastest, then returns to your usual address after playback. It is off by default.
+- Every address keeps its own sign-in. Connect to each one once and choose the same profile. Furrow checks that both match before using an address, and plays on your usual address if another one fails.
+
 ### Downloads
 
 - Play saved titles, add to the queue and reorder it while another title downloads. The queue also keeps going while you watch a download.

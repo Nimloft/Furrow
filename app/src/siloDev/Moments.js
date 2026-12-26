@@ -4,7 +4,7 @@
   const valid=id=>typeof id==='string'&&/^[\w:.-]{1,200}$/.test(id)&&! /^\.+$/.test(id);
   const current=()=>{if(window.frHooks?.party())return '';try{return decodeURIComponent(location.pathname.match(/^\/watch\/([^/]+)/)?.[1]||'')}catch{return ''}};
   const read=(k,s=localStorage)=>{try{return JSON.parse(s.getItem(k))}catch{return null}};
-  let key,db,queue,session,detail={},dialog,body,tab,notice,clock,lastSave=0;
+  let fresh=[],recap,key,db,queue,session,detail={},dialog,body,tab,notice,clock,lastSave=0;
   function ready(){
     const next=scope()?'furrow.studio.1.'+scope():'';
     if(key!==next){
@@ -145,12 +145,37 @@
     },
     'My Moments':moments
   };
+  function keepRecap(r){
+    db.recaps=[r,...db.recaps.filter(x=>x!==r&&x.id!==r.id&&(x.series?x.series!==r.series:!r.name||!x.title.startsWith(r.name+' · ')))].slice(0,40);
+  }
+  // Playback can move to another address of the same server. The host returns what
+  // was saved during that visit to the usual address. adopt() keeps what is there.
+  function carry(){
+    const moments=fresh.filter(m=>db?.moments.includes(m));
+    return moments.length||recap?JSON.stringify({moments,recap}):'';
+  }
+  function adopt(text,profile){
+    if(!ready()||JSON.parse(scope())[2]!==profile)return false;
+    let data;
+    try{data=JSON.parse(text)}catch{}
+    const known=new Set(db.moments.map(m=>m.id+'@'+Math.round(m.time))),r=data?.recap;
+    const added=(Array.isArray(data?.moments)?data.moments:[]).map(clean).filter(m=>m&&!known.has(m.id+'@'+Math.round(m.time)));
+    db.moments=[...added.reverse(),...db.moments];
+    if(r&&valid(r.id)&&valid(r.series)&&Array.isArray(r.clips)&&r.clips.length&&r.clips.every(c=>Number.isFinite(c?.from)&&Number.isFinite(c.to)))
+      keepRecap({id:r.id,series:r.series,name:String(r.name||''),title:String(r.title||r.id).slice(0,300),
+        clips:r.clips.slice(0,3).map(c=>({from:c.from,to:c.to,quote:String(c.quote||'').slice(0,200)}))});
+    if(!save()){for(const m of added)m.image='';save()}
+    return true;
+  }
+  // These depend on data stored for this address, so playback stays here.
+  const busy=()=>ready()&&!!(db.timer||queue&&(queue.clips||queue.seek!=null));
   function mark(time,image){
     const id=current();if(!ready()||!valid(id))return false;
     db.moments.unshift({id,title:title(detail)||id,time,image,note:''});
+    fresh.push(db.moments[0]);
     if(save())return true;
     db.moments[0].image='';if(save())return true;
-    db.moments.shift();return false;
+    db.moments.shift();fresh.pop();return false;
   }
   function tick(time,duration,paused,ended,quote='',now=Date.now()){
     const id=current();
@@ -188,8 +213,8 @@
           if(!s.recap){
             // Keep one recap per show, latest first. Older entries have no series ID.
             const series=detail.series_id,name=detail.series_title;
-            s.recap={id,series,title:title(detail),clips:[]};
-            db.recaps=[s.recap,...db.recaps.filter(r=>r.id!==id&&(r.series?r.series!==series:!name||!r.title.startsWith(name+' · ')))].slice(0,40);
+            s.recap=recap={id,series,name,title:title(detail),clips:[]};
+            keepRecap(s.recap);
           }
           const clips=s.recap.clips;
           if(!clips.includes(s.clip)){
@@ -257,7 +282,7 @@
   window.addEventListener('furrow-profile-leaving',()=>{
     release();dialog?.close();clock?.remove();clearInterval(timer);
     if(key)sessionStorage.removeItem(key);
-    key=null;queue=null;db=null;
+    key=null;queue=null;db=null;fresh=[];recap=null;
   });
-  window.frMoments={open,tick,mark,release,restore:importMoments};
+  window.frMoments={open,tick,mark,release,carry,adopt,busy,restore:importMoments};
 })();

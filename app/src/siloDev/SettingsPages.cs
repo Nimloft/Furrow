@@ -176,13 +176,41 @@ namespace Furrow.SiloDev {
                         note("Choose a saved server or enter another address. Each server handles its own sign-in. Removing an entry keeps its browser data.");
                         if(working)note("Wait for the active transfer to finish or pause it before switching.");
                         else command("Connect to another server     Ctrl+L",()=>launch(()=>Shortcut(Keys.Control|Keys.L)));
+                        var usual=Home;
+                        if(usual!=null){
+                            note("Fastest address");
+                            toggle("Play from the fastest address",prefs.fastRoute,v=>{
+                                prefs.fastRoute=v;ForgetRoutes();dialog.BeginInvoke(new Action(()=>select(page)));
+                            });
+                            note("For one Silo server with several addresses, such as direct and CDN. Furrow tests each one and opens a title on the fastest. Connect to each address once to sign in and choose the same profile.");
+                            if(prefs.fastRoute){
+                                var known=(prefs.servers??new System.Collections.Generic.List<string>()).Concat(prefs.routes??new System.Collections.Generic.List<string>())
+                                    .Concat(Omega(usual)?OmegaHosts.Select(h=>"https://"+h+"/"):new string[0]).Distinct().Where(x=>x!=usual.AbsoluteUri).Take(8).ToList();
+                                if(known.Count==0)note("Connect to another address below, then return here to include it.");
+                                else note(usual.Host+"   ·   Usual address   ·   "+RouteStatus(usual));
+                                foreach(var item in known){
+                                    var entry=item;var uri=ParseServer(entry);
+                                    bool on=prefs.routes!=null && prefs.routes.Contains(entry) && prefs.routes.Contains(usual.AbsoluteUri);
+                                    toggle("Include "+uri.Host+(uri.IsDefaultPort?"":":"+uri.Port)+uri.AbsolutePath.TrimEnd('/'),on,v=>{
+                                        SetRoute(entry,v);dialog.BeginInvoke(new Action(()=>select(page)));
+                                    });
+                                    if(on)note(RouteStatus(uri));
+                                }
+                                if(RouteAddresses().Count>0){
+                                    command("Test the addresses again",()=>launch(()=>{ForgetRoutes();routeRetry=DateTime.MinValue;}));
+                                    note("Tests run while you browse titles, up to 20 MB for each address, and never on a metered connection. Furrow returns to your usual address after playback.");
+                                }
+                            }
+                        }
                         if(prefs.servers!=null)foreach(var entry in prefs.servers.ToArray()){
                             var row=new Panel{Width=500,Height=46};
                             var use=ShelfButton(entry,()=>launch(()=>{if(!working){address.Text=entry;LoadServer();}}));
                             use.AutoSize=false;use.AutoEllipsis=true;use.Bounds=new Rectangle(0,0,378,40);use.Enabled=!working;
                             var remove=ShelfButton("Forget",()=>{
                                 prefs.servers.Remove(entry);SaveDesktopPreferences();
-                                if(server!=null && server.AbsoluteUri==entry){
+                                if(prefs.routes!=null && prefs.routes.Remove(entry))ForgetRoutes();
+                                SaveDesktopPreferences();
+                                if(server!=null && Home.AbsoluteUri==entry){
                                     forgottenServer=entry;
                                     try{System.IO.File.Delete(ServerFile);}catch(Exception ex){Log(ex.Message);}
                                 }
