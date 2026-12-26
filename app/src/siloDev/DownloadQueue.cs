@@ -63,7 +63,7 @@ namespace Furrow.SiloDev {
             if(scope=="" || scope!=await CurrentScope() || scope!=ownerKey)return false;
             var file=version==null?null:version.file;
             var known=new HashSet<string>();
-            if(version==null)foreach(var d in Records())if(d.ready && File.Exists(MediaFile(d)))known.Add(d.item);
+            if(version==null)foreach(var d in Records())if(d.ready && d.status!="unavailable" && File.Exists(MediaFile(d)))known.Add(d.item);
             var batch=now?Guid.NewGuid().ToString("N"):null;
             int count=0;
             EditQueue(plan=>{

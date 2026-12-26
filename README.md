@@ -27,7 +27,7 @@ Furrow is free and open source. You’ll need access to a Silo server.
 
 - **Home** shows a preview when you hover over a card or focus it with the keyboard. Your Silo rows, badges and spoiler preferences carry through.
 - **Plan** helps you choose a film or a run of episodes. Set a deadline with **Finish by**, or use **Tonight’s Pick** to narrow the list.
-- **Furrow Channels** builds a rolling schedule from your Home rows. Join a programme in progress and switch channels with Page Up or Page Down.
+- **Furrow Channels** builds a rolling schedule from your films and Home rows. Join a programme in progress and switch channels with Page Up or Page Down.
 
 ## Watch offline
 
@@ -35,7 +35,7 @@ Open a film or episode and press **Ctrl+D**. Save individual titles or supported
 
 ![Furrow Downloads showing the original-quality download action, Smart Downloads and offline library](docs/media/downloads.png)
 
-Open Downloads again when you’re online to sync progress. Offline files need a container and codecs supported by WebView2. If a file won’t play locally, stream it through Silo.
+Progress syncs when you’re back online with Furrow open. Offline files need a container and codecs supported by WebView2. If a file won’t play locally, stream it through Silo.
 
 ## Make playback your own
 
@@ -64,7 +64,7 @@ On Omega servers, **Compare speeds** shows latency and live throughput for avail
 
 ## Updates and upgrades
 
-Open **Settings → Furrow** for the installed version, update status and release notes. Furrow checks at startup and downloads updates in the background. It verifies the signed checksums and installer before installation. Choose **Install and restart** when you’re ready.
+Open **Settings → Furrow** for the installed version, update status and release notes. Furrow checks at startup and once a day, and downloads updates in the background. It verifies the signed checksums and installer before installation. Choose **Install and restart** when you’re ready.
 
 **Coming from 0.9.0?** Sign in again and download any titles you want offline. The new profile leaves your old settings and media on disk. The standalone profile from 0.9.1 carries over.
 

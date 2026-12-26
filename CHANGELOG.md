@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Downloads
+
+- Play saved titles, add to the queue and reorder it while another title downloads. The queue also keeps going while you watch a download.
+- **Download whole season** now uses the queue. A failed episode is retried and the rest continue. Pausing or closing Furrow keeps its place.
+- Progress made offline syncs to Silo in the background, with Downloads closed.
+- **Choose version** lists the files Silo has for a title so you can save a smaller or higher-quality one.
+- **F2 → Downloads → Change download folder** moves saved files to another folder or drive. The originals stay until the copy is complete.
+- Episodes are grouped by show. **Remove watched** clears finished titles once their progress has synced.
+- Gamepad triggers change the volume of a downloaded title.
+
+### Plan, recaps and moments
+
+- Tonight’s Pick, Finish by and Channels use films from the whole library, not only the Home rows. Large libraries use a sample of about 1,000 films. Home rows are used if the library cannot be read.
+- **Previously On** keeps a recap for each show you watch, up to 40.
+- Export saved moments to a file and import them on another PC or after a reset.
+
+### Updates
+
+- Furrow checks for updates once a day while open, as well as at startup.
+
 ## 1.1.0 — 21 December 2026
 
 ### Windows and settings

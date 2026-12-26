@@ -28,7 +28,7 @@ Open **… → Playback info** in Silo to see the actual video resolution, play 
 
 - Press **Ctrl+M** during streaming or offline playback for a resizable, always-on-top mini player. Drag the centre of the top edge to move it and the corners to resize it. **Esc** or **Ctrl+M** restores the previous window. Furrow remembers the mini player's size and location as long as it still fits on a connected screen.
 - During an episode, open **Ctrl+Shift+S** and choose **Stop playback** or **Stop and close Furrow**, then one to five episodes. The current episode counts. In the final 30 seconds, **Keep watching** cancels the timer. Moving directly to another episode counts as finishing the previous one. Leaving the online player or closing Downloads during offline playback cancels the episode timer.
-- Open **Plan** for saved moments and episode recaps. Press **B** to save a timestamp or pause for bookmarks and intermission controls. Moments and recap data stay in this device’s Silo browser storage for the current profile. Clearing site data removes them.
+- Open **Plan** for saved moments and episode recaps. Press **B** to save a timestamp or pause for bookmarks and intermission controls. Moments and recap data stay in this device’s Silo browser storage for the current profile. Clearing site data removes them, so use **Export moments** to keep a backup file and **Import moments** to restore it. Previously On keeps one recap per show.
 - **F2 → Playback → Cinema automation** controls fullscreen and optional WLED dimming. Furrow tries to restore brightness on exit.
 - Press **F11** or move the pointer to the top edge and select **Exit fullscreen**.
 - In Downloads, **Pause download** keeps the partial file. **Cancel download** discards it and stops the queue. Completed downloads stay on disk.
@@ -61,11 +61,17 @@ Both playback options start off. These settings apply to this Windows app profil
 
 ### Download progress
 
-On a title page press **Ctrl+D → Add to queue**, or use **Queue season** on an episode. The queue belongs to the current server, device and profile. Pause it to reorder waiting titles with **Move up** or remove them with **Unqueue**. The **Download current title** and **Download whole season** commands start immediately.
+On a title page press **Ctrl+D → Add to queue**, or use **Queue season** on an episode. The queue belongs to the current server, device and profile. Pause it to reorder waiting titles with **Move up** or remove them with **Unqueue**. The **Download current title** and **Download whole season** commands start immediately. A whole season goes to the front of the queue and ignores the schedule and metered network setting. If an episode fails, the rest continue and Furrow retries it.
+
+You can play saved titles, add to the queue and reorder it while a title downloads. **Choose version** appears on title pages and lists the files Silo offers. Seasons and Smart Downloads use Silo’s first listed version.
+
+### Download folder
+
+**F2 → Downloads → Change download folder** moves saved files to a “Furrow Downloads” folder in the location you choose. Pause transfers and stop offline playback first. Furrow copies to another drive before deleting the originals, and you can stop the move at any time. Network paths are not supported. Drives formatted as FAT32 cannot hold files over 4 GB. Keep an external drive connected while you use Downloads.
 
 Queued starts follow local time. Equal start and end hours mean all day. An overnight window can run from 22:00 to 06:00. Furrow must be open and signed in. A transfer already running can finish after the window closes. Failed items retry after 30 and 60 seconds, then wait for a manual retry. The speed setting limits average file transfer speed, including immediate and Smart downloads.
 
-Open **Ctrl+D** to see saved manual and Smart downloads, partial files and free disk space. During a transfer Furrow shows average speed since the last start or resume. When the file size is known it also shows percentage and estimated time remaining for the current file.
+Open **Ctrl+D** to see saved manual and Smart downloads, partial files and free disk space. Two or more episodes of a show are grouped together. **Remove watched** deletes titles you have watched to at least 95% after their progress syncs. During a transfer Furrow shows average speed since the last start or resume. When the file size is known it also shows percentage and estimated time remaining for the current file.
 
 ### Before travelling
 
@@ -79,16 +85,16 @@ Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file 
 - Press **Ctrl+Shift+S** or use **F2 → Playback → Sleep timer**. Choose a duration and whether to close Furrow after playback stops.
 - Use **Shift+F2 → Restore Silo appearance** to disable Noir.
 - On supported title pages, use the top bar to jump to sections like Cast & Crew. On small screens the shortcuts collapse to keep the player controls accessible.
-- Open **Plan** for Tonight’s Pick, Finish by (plan around a deadline) and Channels. In Channels, join a programme already in progress and use Page Up or Page Down to surf.
+- Open **Plan** for Tonight’s Pick, Finish by (plan around a deadline) and Channels. They use films from your library as well as your Home rows. In Channels, join a programme already in progress and use Page Up or Page Down to surf.
 - Press F6 to replay 15 seconds with temporary subtitles. Follow a show from an episode in Ctrl+D to keep three unwatched episodes offline within your Smart Downloads limit.
 - Open **Shift+F2 → Silo playback settings** before playback. On supporting servers, Silo handles Next Up, separate HDR and SDR subtitle brightness, and original audio when no preference is set. Use Silo’s profile settings for preferred languages.
 - During playback, **Shift+F2 → Silo subtitles and search** opens the Silo controls. Select search in the subtitle menu if it does not open automatically.
 - Offline playback requires a WebView2-supported container and codecs. For incompatible files, reconnect and play through Silo.
-- Download movies, episodes and supported seasons with Ctrl+D. Open Downloads after reconnecting to sync offline progress.
+- Download movies, episodes and supported seasons with Ctrl+D. Offline progress syncs in the background within about a minute of reconnecting.
 - Use Silo’s profile settings for unwatched episode images and descriptions. Open Silo’s own Requests and Watch Party from Menu where available. Furrow leaves recognised party routes in Silo’s player.
 - If something looks wrong, **Shift+F2 → Troubleshooting** shows Integration health and copies redacted diagnostics for an issue report.
 - Use a gamepad, the F4 on-screen keyboard and Windows taskbar controls in the main window. Omega users can compare routes in Playback settings.
-- Furrow checks for updates at launch, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → About → Check for updates**.
+- Furrow checks for updates at launch and once a day, downloads them in the background and verifies the signed checksums. Choose **Install and restart** when ready or open **F2 → About → Check for updates**.
 
 [Full changelog](https://github.com/Nimloft/Furrow/blob/v1.1.0/CHANGELOG.md)
 
@@ -97,7 +103,8 @@ Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file 
 Furrow installs under %LOCALAPPDATA%\Programs\Furrow. The standalone
 profile, WebView2 session, downloads and update cache are under
 %LOCALAPPDATA%\Furrow\Standalone. Removing all Furrow data during
-uninstall also removes older Furrow profiles and their downloads.
+uninstall also removes older Furrow profiles and their downloads. It does
+not remove a download folder you chose yourself.
 
 [Player, keyboard, gamepad and build details](../app/src/siloDev/README.md)
 
