@@ -38,6 +38,10 @@
     assert(db().moments.length===2&&added.id==='movie:9'&&added.note.length===120&&added.image===''&&!('extra' in added),'imported fields');
     let refused=false;try{frMoments.restore('{"moments":[]}')}catch{refused=true}
     assert(refused&&db().moments.length===2,'foreign file refused');
+    const saved=frMoments.backup(),count=db().moments.length;
+    assert(frMoments.merge(saved)===null&&db().moments.length===count,'restoring the same backup adds nothing');
+    const more=JSON.parse(saved);more.moments.push({id:'movie:9',title:'Old film',time:300,note:'',image:''});
+    assert(frMoments.merge(JSON.stringify(more)).count===1&&db().moments.length===count+1,'backup restores a missing moment');
     const films=await frOffline.library();
     assert(films.map(x=>x.content_id).join()==='movie:shelf-1,movie:shelf-2','library pages');
     click('Close');frMoments.release();

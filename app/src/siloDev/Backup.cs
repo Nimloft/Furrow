@@ -56,7 +56,7 @@ namespace Furrow.SiloDev {
             var result="Settings and server addresses restored.";
             if(!string.IsNullOrEmpty(backup.moments)){
                 bool ready=WebAvailable && web.CoreWebView2!=null && homeServer==null && await SafeScope()!="";
-                var done=ready?await web.ExecuteScriptAsync("(()=>{try{frMoments.restoreQuietly("+json.Serialize(backup.moments)+");return true}catch{return false}})()"):"false";
+                var done=ready?await web.ExecuteScriptAsync("(()=>{try{frMoments.merge("+json.Serialize(backup.moments)+");return true}catch{return false}})()"):"false";
                 result+=done=="true"?" Moments were added to the open profile.":" Open your Silo profile and restore again to add moments.";
             }
             if(server==null && backup.server!=null && ParseServer(backup.server)!=null)address.Text=backup.server;
