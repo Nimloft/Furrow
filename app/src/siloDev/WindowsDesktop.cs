@@ -42,8 +42,8 @@ namespace Furrow.SiloDev {
             return desktopPrefs.restorePage?(SafePage(root,desktopPrefs.page)??root.AbsoluteUri):root.AbsoluteUri;
         }
         void SaveSession(){
-            if(!recovering && desktopPrefs.restorePage && server!=null && server.AbsoluteUri!=forgottenServer && WebAvailable && web.CoreWebView2!=null){
-                try{desktopPrefs.page=SafePage(server,web.CoreWebView2.Source);}
+            if(!recovering && desktopPrefs.restorePage && server!=null && Home.AbsoluteUri!=forgottenServer && WebAvailable && web.CoreWebView2!=null){
+                try{desktopPrefs.page=SafePage(Home,HomeAddress(web.CoreWebView2.Source));}
                 catch(InvalidOperationException){desktopPrefs.page=null;}
             }
             if(!desktopPrefs.restorePage || forgottenServer!=null)desktopPrefs.page=null;
@@ -257,7 +257,8 @@ namespace Furrow.SiloDev {
                 if(IsDisposed || player!=(localView??web) || !stats.Visible)return;
                 stats.MaximumSize=new Size(Math.Max(240,ClientSize.Width-32),190);
                 stats.Location=new Point(14,(caption.Visible?caption.Bottom:0)+54);
-                stats.Text=string.IsNullOrEmpty(text)?"Waiting for video…":text.Substring(0,Math.Min(400,text.Length));
+                stats.Text=string.IsNullOrEmpty(text)?"Waiting for video…":text.Substring(0,Math.Min(400,text.Length))+
+                    (localView==null && desktopPrefs.fastRoute?"\nPlaying from "+server.Host:"");
                 stats.BringToFront();
             }catch(InvalidOperationException){}catch(ArgumentException){}
             finally{statsPending=false;}

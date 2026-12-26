@@ -432,6 +432,85 @@ namespace Furrow.SiloDev
                 f.ShowDownloads();
                 await Until(()=>f.downloadPanel!=null && f.library.Controls.Count>0 && !f.working,"reopen Downloads");
             }
+            static async Task RouteTests(Furrow f,System.Net.Sockets.TcpListener listener){
+                var one=new Uri("https://one.example/");var two=new Uri("https://two.example/");
+                Func<int,int,RouteSpeed> speed=(kbps,ms)=>new RouteSpeed{serverId="s",profile="p",kbps=kbps,ms=ms,target=50000};
+                Func<RouteSpeed,RouteSpeed,RouteSpeed,Uri> pick=(current,a,b)=>FastestRoute(current,new[]{new KeyValuePair<Uri,RouteSpeed>(one,a),new KeyValuePair<Uri,RouteSpeed>(two,b)});
+                Check(pick(speed(10000,5),speed(20000,9),speed(30000,9))==two && pick(speed(10000,5),speed(80000,20),speed(400000,9))==two &&
+                    pick(speed(60000,5),speed(400000,1),speed(400000,1))==null && pick(speed(10000,5),speed(11000,1),speed(9000,1))==null,"fastest address counts only useful speed");
+                var foreign=speed(90000,1);foreign.serverId="x";var other=speed(90000,1);other.profile="x";var failed=speed(90000,1);failed.error="no";
+                Check(pick(speed(10000,5),foreign,other)==null && pick(speed(10000,5),failed,null)==null && pick(failed,speed(90000,1),null)==null,"other servers, profiles and failed tests are never chosen");
+                var now=DateTime.UtcNow;
+                var saved=SavedRouteSpeeds(now.ToString("u")+"    silo.cdn.ompremium.cc    140 / 720.5 / — Mbps",now);
+                Check(saved.Count==2 && saved["silo.cdn.ompremium.cc"]==720500 && SavedRouteSpeeds(now.AddDays(-2).ToString("u")+"    x    1 / 2 / 3 Mbps",now).Count==0,"recent Omega speeds are a fallback");
+
+                var core=f.web.CoreWebView2;var p=f.desktopPrefs;
+                var quick=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);quick.Start();
+                // Several loops, so an idle browser connection cannot hold up a page.
+                for(int i=0;i<4;i++){var a=Serve(quick,true);if(i>0){var b=Serve(listener);}}
+                var home=new Uri("http://"+listener.LocalEndpoint+"/");var fast=new Uri("http://"+quick.LocalEndpoint+"/");
+                try{
+                    await core.ExecuteScriptAsync("sessionStorage.removeItem('furrow.tuned.v1')");
+                    routeProfile="one";quickProfile="two";
+                    f.address.Text=home.AbsoluteUri;f.LoadServer();
+                    p.fastRoute=true;f.SetRoute(fast.AbsoluteUri,true);
+                    Check(f.RouteAddresses().Single()==fast,"include another address of this server");
+                    await Until(()=>f.measuredRoutes!=DateTime.MinValue && !f.measuringRoutes,"measure both addresses");
+                    Check(f.bestRoute==null && f.RouteStatus(fast)=="Another profile is selected there","an address with another profile is not used");
+                    quickProfile="one";f.ForgetRoutes();f.routeRetry=DateTime.MinValue;
+                    await Until(()=>f.bestRoute==fast && f.routeOffer!=null,"the faster address is offered");
+                    Console.WriteLine("Measured: "+f.RouteStatus(home)+" and "+f.RouteStatus(fast));
+                    Exception failure=null;bool opened=false;
+                    using(var inspect=new Timer{Interval=100}){
+                        inspect.Tick+=delegate{
+                            var dialog=f.OwnedForms.FirstOrDefault(w=>w.Text=="Furrow settings");
+                            if(dialog==null)return;
+                            inspect.Stop();
+                            try{
+                                var body=(BufferedFlow)dialog.Controls.Find("Preferences",true).Single();
+                                CheckRows(body);
+                                opened=body.Controls.OfType<ToggleSwitch>().Count(t=>t.Checked)==2 && body.Controls.OfType<Label>().Any(l=>l.Text==f.RouteStatus(fast));
+                                CapturePanel(dialog,"FastestAddress");
+                            }catch(Exception e){failure=e;}
+                            finally{dialog.Close();}
+                        };
+                        inspect.Start();f.OpenSettings("Servers");
+                    }
+                    Check(opened && failure==null,"fastest address settings "+failure);
+
+                    Func<string,Task> play=async item=>{
+                        await core.ExecuteScriptAsync("history.pushState({},null,'/item/"+item+"');document.body.append(' ')");
+                        await Until(()=>f.CurrentItem()==item && f.watchPage==null && f.routeOffer!=null,"choose "+item);
+                        await f.OfferRoute();
+                        await core.ExecuteScriptAsync("history.pushState({},null,'/watch/"+item+"');fetch('/api/v2/playback/start',{method:'POST',body:'{\"file_id\":42}'}).catch(()=>{});void 0");
+                    };
+                    routeStarts="";
+                    await play("movie:9");
+                    await Until(()=>f.homeServer==home && f.routeStarted && f.watchPage!=null,"playback opens on the faster address");
+                    Check(f.server==fast && f.CurrentItem()=="movie:9" && routeStarts=="B","one playback session, on the faster address "+routeStarts);
+                    Check(File.ReadAllText(f.ServerFile)==home.AbsoluteUri && p.servers[0]==home.AbsoluteUri,"the usual address stays saved");
+                    f.SaveSession();
+                    Check(p.page==null || p.page.StartsWith(home.AbsoluteUri,StringComparison.Ordinal),"session restores on the usual address");
+                    await WaitFor(core,"frOffline.scope() && (frMoments.tick(1,100,false,false),frMoments.mark(12,''))");
+                    await f.CarryMoments();
+                    Check(f.carried.Count==1 && File.Exists(f.CarriedFile),"moments saved there are kept for the usual address");
+                    f.ShowDownloads();
+                    await Until(()=>f.homeServer==null && f.server==home && f.downloadPanel!=null && !f.working,"Downloads returns to the usual address");
+                    Check(f.CurrentItem()=="movie:9" && f.carried.Count==0 && !File.Exists(f.CarriedFile) &&
+                        await core.ExecuteScriptAsync("JSON.parse(localStorage.getItem('furrow.studio.1.'+frOffline.scope())).moments.some(m=>m.id==='movie:9'&&m.time===12)")=="true","moments return with playback");
+                    f.CloseDownloads();
+
+                    routeStarts="";quickBroken=true;
+                    await play("movie:8");
+                    await Until(()=>f.homeServer==null && routeStarts=="A" && f.watchPage!=null,"a failed address plays on the usual one");
+                    Check(f.server==home && f.CurrentItem()=="movie:8" && f.bestRoute==null && f.RouteStatus(fast).StartsWith("Could not play"),"a failed address is left alone");
+                    await core.ExecuteScriptAsync("history.pushState({},null,'/item/movie:sample')");
+                    await Until(()=>f.watchPage==null,"leave the fallback player");
+                }finally{
+                    routeProfile=null;quickBroken=false;p.fastRoute=false;p.routes=null;p.page=null;f.ForgetRoutes();f.SaveDesktopPreferences();
+                    quick.Stop();
+                }
+            }
             static async Task FolderTests(Furrow f){
                 var start=f.DownloadRoot;
                 var folder=Path.Combine(Path.GetTempPath(),"Furrow test "+Guid.NewGuid().ToString("N"));

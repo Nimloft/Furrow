@@ -89,7 +89,7 @@ namespace Furrow.SiloDev
         {
             if(!Omega(server)||omegaPanel!=null)return;
             var original=server;
-            var board=new RouteBoard{Hosts=new[]{"silo.ompremium.cc","silo.cdn.ompremium.cc","silocdn2.ompremium.cc"},Active=server.Host};
+            var board=new RouteBoard{Hosts=OmegaHosts,Active=server.Host};
             string[] entries={};
             try{if(File.Exists(routesFile))entries=File.ReadAllLines(routesFile).Take(5).ToArray();}
             catch(IOException){}catch(UnauthorizedAccessException){}
@@ -133,7 +133,7 @@ namespace Furrow.SiloDev
                 }
                 recoveryId=id;recoveryTime=Math.Max(0,position);recoveryServer=target;
                 CloseOmega();
-                previousRoute=server;address.Text=target.AbsoluteUri;LoadServer();
+                previousRoute=Home;address.Text=target.AbsoluteUri;LoadServer();
             };
             for(int i=0;i<board.Hosts.Length;i++){
                 var target=new Uri("https://"+board.Hosts[i]);

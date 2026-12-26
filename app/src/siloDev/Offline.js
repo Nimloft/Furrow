@@ -103,6 +103,42 @@
       check(safe(args.item),'Open a movie or episode.');
       return {versions:versions(await data('watch/'+encodeURIComponent(args.item)))};
     }
+    if(op==='speed'){
+      // Silo's own speed test on the path its media takes. Nothing is reported back.
+      const result={profile:JSON.parse(owner)[2],serverId:'',ms:0,kbps:0,target:0};
+      try{result.serverId=String((await data('system/identity')).server_id||'')}catch(e){if(signal.aborted||scope!==owner)throw e}
+      let cap;
+      for(let n=0;n<3;n++){
+        const at=performance.now();cap=await data('playback/capabilities');
+        const ms=Math.max(1,Math.round(performance.now()-at));
+        result.ms=n?Math.min(result.ms,ms):ms;
+      }
+      result.target=Math.max(0,Math.round(Number(cap.bandwidth_probe_target_kbps)||0));
+      if(!cap.features?.includes('connection_speed_v1')||!cap.bandwidth_probe_url||cap.bandwidth_probe_automatic===false)return result;
+      const url=new URL(cap.bandwidth_probe_url,location.origin);
+      if(url.origin!==location.origin||!url.pathname.startsWith(base))return result;
+      url.searchParams.set('size','20000000');
+      const headers=new Headers(session);headers.set('Accept','application/octet-stream');
+      for(const k of ['Range','If-Range','If-None-Match','If-Modified-Since','Content-Type'])headers.delete(k);
+      let probe;
+      // A redirect means media uses its own host whichever address is chosen.
+      try{probe=await request(url,{headers,signal,mode:'same-origin',redirect:'error',cache:'no-store'})}catch(e){if(signal.aborted)throw e;return result}
+      if(!probe.ok)return result;
+      const body=probe.body.getReader();
+      let from=0,bytes=0,spent=0;
+      try{
+        for(;;){
+          const block=await body.read(),now=performance.now();
+          check(scope===owner,'Profile changed.');
+          if(block.done)break;
+          if(!from){from=now;continue} // Start the clock once data flows.
+          bytes+=block.value.length;spent=now-from;
+          if(spent>=3000||(spent>=500&&result.target&&bytes*8/spent>=result.target))break;
+        }
+      }finally{body.cancel().catch(()=>{})}
+      if(bytes>=65536&&spent>0)result.kbps=Math.min(1000000,Math.round(bytes*8/spent));
+      return result;
+    }
     if(op==='library'){
       // Browse films by title. Large libraries are sampled in evenly spaced
       // blocks that move once a day, so a schedule built from them is stable.
@@ -294,7 +330,7 @@
       const ticket=++lastAsk;
       asked.set(ticket,false);
       const done=value=>{if(asked.has(ticket))asked.set(ticket,value)};
-      (['playbackTitle','season','versions','sync'].includes(op)?run(op,args,AbortSignal.timeout(45000)):Promise.reject(Error('Unknown request.')))
+      (['playbackTitle','season','versions','sync','speed'].includes(op)?run(op,args,AbortSignal.timeout(45000)):Promise.reject(Error('Unknown request.')))
         .then(done,e=>done({error:e.message||'Request failed'}));
       return ticket;
     },

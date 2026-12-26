@@ -19,6 +19,16 @@ WebView2 and adds Furrow on top:
   with `window.open('#furrow-…')`. The shell reads results with `ExecuteScriptAsync`.
   Silo's session headers stay inside the page and are never handed to native code.
 
+### Several addresses for one server
+
+`Routes.cs` measures each included address in a hidden Silo page that uses the
+sign-in saved for that address. `Routes.js` holds Silo's playback start request
+while the whole watch page moves to the chosen address. Media URLs are never
+rewritten and session headers never leave their page. Only the route and Silo's
+history state travel, in a URL fragment. `homeServer` is set while playback is
+away from the usual address, and `Home` always names the usual one. Use `Home`
+for anything saved.
+
 ### Native Silo features
 
 Use Silo’s existing navigation, permissions, dialogs and settings whenever

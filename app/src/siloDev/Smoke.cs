@@ -16,7 +16,10 @@ namespace Furrow.SiloDev
             static int brightness=172;
             static int version = 1;
             static bool registered,completed,synced,watchedFirst,smartFixture;
-            static async Task Serve(TcpListener listener)
+            // Two addresses of one server. The second is faster.
+            static string routeProfile,quickProfile,routeStarts="";
+            static bool quickBroken;
+            static async Task Serve(TcpListener listener,bool quick=false)
             {
                 while (true)
                 using (var client = await listener.AcceptTcpClientAsync())
@@ -43,6 +46,22 @@ namespace Furrow.SiloDev
                         bool valid=identity.Contains("X-Silo-Device-Name: Furrow") && identity.Contains("X-Silo-Client: Furrow") && identity.Contains("X-Silo-Device-Platform: windows")
                             && identity.Contains("X-Silo-Client-Version: "+BuildVersion.ToString(3)) && identity.Contains("X-Silo-Device-Id: fixture");
                         var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"+(valid?"furrow":identity.Count==0?"none":"invalid"));
+                        await stream.WriteAsync(reply,0,reply.Length);continue;
+                    }
+                    if(routeProfile!=null && (request.Contains("/system/identity ") || request.Contains("/playback/capabilities "))){
+                        var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"+(request.Contains("/system/identity ")?"{\"server_id\":\"one\"}":
+                            "{\"features\":[\"connection_speed_v1\"],\"bandwidth_probe_url\":\"/api/v2/playback/bandwidth-probe?media_path=true\",\"bandwidth_probe_target_kbps\":900000}"));
+                        await stream.WriteAsync(reply,0,reply.Length);continue;
+                    }
+                    if(request.Contains("/playback/bandwidth-probe?media_path=true&size=20000000 ")){
+                        var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(reply,0,reply.Length);
+                        for(int i=0;i<20;i++){await stream.WriteAsync(new byte[32768],0,32768);await Task.Delay(quick?5:90);}
+                        continue;
+                    }
+                    if(routeProfile!=null && request.StartsWith("POST /api/v2/playback/start "))routeStarts+=quick?"B":"A";
+                    if(quick && quickBroken && request.StartsWith("GET /watch/")){
+                        var reply=Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         await stream.WriteAsync(reply,0,reply.Length);continue;
                     }
                     if(request.StartsWith("GET /poster ") || request.StartsWith("GET /api/v2/artwork/") && !request.StartsWith("GET /api/v2/artwork/fallback ")){
@@ -116,6 +135,12 @@ namespace Furrow.SiloDev
                         request.StartsWith("GET /silo/item/movie:sample ") ? "Saved film" : "Other";
                     var data = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<title>" + title + "</title><script>requestAnimationFrame(()=>window.firstTheme=document.documentElement.dataset.frTheme||'missing')</script><body>Loading...<script>setTimeout(()=>{if(document.body.innerText.trim()==='Loading...')document.body.innerHTML='<main><h1>Ready</h1></main>'},450)</script></body>");
                     await stream.WriteAsync(data, 0, data.Length);
+                    if(routeProfile!=null){
+                        // Stand in for Silo: restore the saved sign-in, then start a watch route.
+                        var signIn=Encoding.ASCII.GetBytes("<script>fetch('/api/v2/home/sections/sample/items',{headers:{'X-Profile-Id':'"+(quick?quickProfile:routeProfile)+"','X-Silo-Device-Id':'fixture',Authorization:'fixture'}});"+
+                            "if(location.pathname.startsWith('/watch/'))setTimeout(()=>fetch('/api/v2/playback/start',{method:'POST',body:'{\"file_id\":42}'}),300)</script>");
+                        await stream.WriteAsync(signIn,0,signIn.Length);
+                    }
                 }catch(IOException ex){
                     // Pausing cancels the browser request while the fixture may still be writing.
                     if(!(ex.InnerException is SocketException))throw;
@@ -1032,6 +1057,8 @@ namespace Furrow.SiloDev
                         form.StartEpisodes(1,false);
                         await core.ExecuteScriptAsync("history.pushState({},null,'/watch/episode:12')");
                         await Until(()=>!form.sleepTimer.Enabled && form.watchPage==null,"episode timer stops Next Up");
+                        await RouteTests(form,listener);
+                        form.address.Text=url;
                         listener.Stop();
                         try { await serving; } catch (Exception) { if (listener.Server.IsBound) throw; }
                         Menu(form,"Change server");
