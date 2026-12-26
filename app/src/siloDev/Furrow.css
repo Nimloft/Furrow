@@ -190,6 +190,7 @@ dialog.fr-context{width:min(660px,88vw);max-height:78vh;padding:24px;box-sizing:
 .fr-context p{color:var(--fr-muted)}
 .fr-context .fs-close{position:absolute;top:18px;right:18px}
 .fr-context .fs-line,.fr-paused{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fr-context .fs-tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .fr-context .fs-line{border-top:1px solid var(--fr-edge);padding:12px 0}
 .fr-context strong{flex:1 1 170px;overflow-wrap:anywhere}
 .fr-context img{width:96px;border-radius:6px}

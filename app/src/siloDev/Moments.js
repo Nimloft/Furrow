@@ -69,8 +69,56 @@
     }
     dialog.ariaLabel=name;render(name);
   }
+  // Saved moments live in this browser profile. A backup file survives a new PC or a reset.
+  function exportMoments(){
+    if(!db.moments.length)throw Error('No saved moments to export.');
+    const a=el('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({furrow:'moments',version:1,moments:db.moments})],{type:'application/json'}));
+    a.download='Furrow moments '+new Date().toISOString().slice(0,10)+'.json';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    message(db.moments.length+' moments exported.');
+  }
+  // Treat the file as untrusted. Copy only known fields in the expected format.
+  function clean(m){
+    if(!m||!valid(m.id)||!Number.isFinite(m.time)||m.time<0)return null;
+    const text=(s,n)=>typeof s==='string'?s.slice(0,n):'';
+    const image=typeof m.image==='string'&&m.image.length<400000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.image)?m.image:'';
+    return {id:m.id,title:text(m.title,300)||m.id,time:m.time,image,note:text(m.note,120)};
+  }
+  function importMoments(text){
+    let data;
+    try{data=JSON.parse(text)}catch{}
+    if(data?.furrow!=='moments'||!Array.isArray(data.moments))throw Error('Choose a Furrow moments file.');
+    const same=m=>m.id+'@'+Math.round(m.time),known=new Set(db.moments.map(same)),before=db.moments;
+    const added=data.moments.slice(0,5000).map(clean).filter(m=>m&&!known.has(same(m))&&known.add(same(m)));
+    if(!added.length){message('No new moments in this file.');return 0}
+    db.moments=[...before,...added];
+    let pictures=true;
+    if(!save()){
+      // Pictures use most of the space. Keep the moments even when they do not fit.
+      pictures=false;db.moments=[...before,...added.map(m=>({...m,image:''}))];
+      if(!save()){db.moments=before;throw Error('Storage full. Remove some saved moments first.')}
+    }
+    render(tab);message(added.length+(added.length===1?' moment':' moments')+' imported'+(pictures?'.':' without pictures. Storage is full.'));
+    return added.length;
+  }
+  function chooseBackup(){
+    const input=el('input'),owner=key;input.type='file';input.accept='.json,application/json';
+    input.onchange=async()=>{
+      const file=input.files[0];if(!file)return;
+      try{
+        if(file.size>50*1024*1024)throw Error('This file is too large.');
+        const text=await file.text();
+        if(!ready()||key!==owner)throw Error('Profile changed. Import again.');
+        importMoments(text);
+      }catch(e){message(e.message)}
+    };
+    input.click();
+  }
   function moments(){
     info('Press B during playback to save a moment. Add a note here.');
+    const tools=el('div',null,'fs-tools');
+    tools.append(btn('Export moments',exportMoments),btn('Import moments',chooseBackup));show(tools);
     for(const m of db.moments){
       const note=field('Optional note','text',m.note);note.onchange=()=>{m.note=note.value;save()};
       const row=line(el('strong',m.title+' · '+stamp(m.time)),note,btn('Revisit',()=>play(m.id,{seek:m.time})),
@@ -81,11 +129,14 @@
   }
   const pages={
     'Previously On':()=>{
-      info('A short replay from your most recently watched episode. Only sections you played are included. Replays may update your Silo resume point.');
-      const r=db.recaps[0];
+      info('A short replay from the last episode you watched of each show. Only sections you played are included. Replays may update your Silo resume point.');
+      const [r,...others]=db.recaps;
       if(!r){info('Watch an episode for at least five seconds first.');return}
       show(btn('Replay · '+r.title,()=>play(r.id,{clips:r.clips,seek:r.clips[0].from})));
       for(const c of r.clips)info(stamp(c.from)+'  –  '+stamp(c.to)+'   '+c.quote);
+      if(others.length)show(el('h3','Other shows'));
+      for(const x of others)show(line(el('strong',x.title),btn('Replay',()=>play(x.id,{clips:x.clips,seek:x.clips[0].from})),
+        btn('Remove',()=>{db.recaps.splice(db.recaps.indexOf(x),1);save();render(tab)})));
     },
     'Smart Intermission':()=>{
       info('Pause to see remaining time and revised finish. Set an optional automatic resume timer in minutes. Zero leaves playback paused.');
@@ -135,7 +186,10 @@
         if(quote)s.clip.quote=quote.slice(0,200);
         if(s.clip.to-s.clip.from>=5){
           if(!s.recap){
-            s.recap={id,title:title(detail),clips:[]};db.recaps=[s.recap];
+            // Keep one recap per show, latest first. Older entries have no series ID.
+            const series=detail.series_id,name=detail.series_title;
+            s.recap={id,series,title:title(detail),clips:[]};
+            db.recaps=[s.recap,...db.recaps.filter(r=>r.id!==id&&(r.series?r.series!==series:!name||!r.title.startsWith(name+' · ')))].slice(0,40);
           }
           const clips=s.recap.clips;
           if(!clips.includes(s.clip)){
@@ -205,5 +259,5 @@
     if(key)sessionStorage.removeItem(key);
     key=null;queue=null;db=null;
   });
-  window.frMoments={open,tick,mark,release};
+  window.frMoments={open,tick,mark,release,restore:importMoments};
 })();

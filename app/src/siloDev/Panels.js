@@ -40,6 +40,8 @@
     .fr-surface .fr-media progress{width:min(100%,480px);height:5px}
     .fr-surface .fr-media:has(.fr-transfer){border-color:var(--key)}
     .fr-surface .fr-actions:empty{display:none}
+    .fr-surface .fr-show{margin-top:14px;padding-inline:4px}
+    .fr-surface .fr-show h3{margin:0;font:inherit;font-size:19px;font-weight:650;letter-spacing:-.02em}
     :root[data-fr-density=compact] .fr-surface{padding:18px}
     :root[data-fr-density=compact] .fr-surface-head{margin-bottom:14px}
     :root[data-fr-density=compact] .fr-surface-body{gap:6px}
@@ -109,6 +111,10 @@
     body.append(bar);
     for(const {info,items} of groups){
       if(!info){buttons(bar,items);continue}
+      if(info.heading){
+        const show=el('div','fr-show');
+        show.append(el('h3','',info.title),el('p','',info.description));body.append(show);continue;
+      }
       const row=el('section','fr-surface-row'+(info.empty?' fr-empty':''));
       const copy=el('div'),commands=el('div','fr-actions');
       if(info.item){

@@ -31,6 +31,7 @@ namespace Furrow.SiloDev
             public int? season {get;set;}
             public int? episode {get;set;}
             public bool createdHere {get;set;}
+            public string version {get;set;}
             public bool ready {get;set;}
             public string status {get;set;}
         }
@@ -46,11 +47,21 @@ namespace Furrow.SiloDev
             public int revision {get;set;}
             public string series {get;set;}
             public string title {get;set;}
+            public string series_title {get;set;}
+            public int? season_number {get;set;}
+            public int? episode_number {get;set;}
             public string[] watched {get;set;}
             public long[] sizes {get;set;}
             public string[] episodes {get;set;}
             public string[] labels {get;set;}
             public Download[] rows {get;set;}
+            public DownloadVersion[] versions {get;set;}
+        }
+        sealed class DownloadVersion
+        {
+            public string file {get;set;}
+            public string label {get;set;}
+            public long size {get;set;}
         }
         Panel downloadPanel;
         FlowLayoutPanel library;
@@ -82,13 +93,27 @@ namespace Furrow.SiloDev
             }
         }
         void SaveRecord(Download d){SaveJson(RecordFile(d),d);}
-        IEnumerable<Download> Records(){
-            if(!Directory.Exists(shelf))yield break;
-            foreach(var path in Directory.GetFiles(shelf,"*.json")){
-                Download d;
-                try{d=json.Deserialize<Download>(File.ReadAllText(path));}
-                catch(Exception){continue;}
-                if(d!=null && !string.IsNullOrEmpty(d.id) && path==RecordFile(d))yield return d;
+        // Playback, sync and transfers can hold different copies of a record.
+        // Apply one change to the copy on disk, and never recreate a removed one.
+        void UpdateRecord(Download d,Action<Download> change){
+            change(d);
+            var current=ReadRecord(RecordFile(d));
+            if(current==null)return;
+            change(current);SaveRecord(current);
+        }
+        Download ReadRecord(string path){
+            try{
+                if(!File.Exists(path))return null;
+                var d=json.Deserialize<Download>(File.ReadAllText(path));
+                return d!=null && !string.IsNullOrEmpty(d.id) && Path.GetFileName(path)==Hash(d.id)+".json"?d:null;
+            }catch(Exception){return null;}
+        }
+        IEnumerable<Download> Records(){return RecordsIn(shelf);}
+        IEnumerable<Download> RecordsIn(string folder){
+            if(!Directory.Exists(folder))yield break;
+            foreach(var path in Directory.GetFiles(folder,"*.json")){
+                var d=ReadRecord(path);
+                if(d!=null)yield return d;
             }
         }
         async Task<string> CurrentScope(){
@@ -134,11 +159,36 @@ namespace Furrow.SiloDev
             if(data==null || data.block==null)throw new Exception("Transfer interrupted. Resume to retry.");
             return Tuple.Create(Convert.FromBase64String(data.block),data.done);
         }
+        // Ask the page something without ending the transfer that owns the job slot.
+        async Task<Reply> Ask(string scope,string op,object args){
+            if(scope=="" || scope!=await CurrentScope())throw new Exception("Select your Silo profile and reopen Downloads.");
+            var script="window.frOffline.ask("+json.Serialize(op)+",Object.assign("+json.Serialize(args)+",{scope:"+json.Serialize(scope)+"}))";
+            int ticket;
+            if(!int.TryParse(await web.ExecuteScriptAsync(script),out ticket))throw new Exception("Downloads are unavailable on this page.");
+            var end=DateTime.UtcNow.AddSeconds(60);
+            while(!IsDisposed && DateTime.UtcNow<end){
+                var result=await web.ExecuteScriptAsync("window.frOffline?.answer("+ticket+")");
+                if(result=="null")throw new Exception("Page changed. Try again.");
+                if(result!="false"){
+                    var reply=json.Deserialize<Reply>(result);
+                    if(reply.error!=null)throw new Exception(reply.error);
+                    return reply;
+                }
+                await Task.Delay(40);
+            }
+            throw new Exception("Silo did not reply. Try again.");
+        }
         async Task<Reply> Request(string op,object args){
             return json.Deserialize<Reply>(await Receive(await BeginRequest(op,args)));
         }
         void Notice(string message){
             if(downloadPanel!=null)transferStatus.Text=message;
+        }
+        // Keep a reply to a button readable while transfer progress updates.
+        DateTime progressAfter;
+        void Answer(string message){
+            progressAfter=DateTime.UtcNow.AddSeconds(4);
+            Notice(message);
         }
         long receivedBytes;
         Control activeMeter;
@@ -178,7 +228,7 @@ namespace Furrow.SiloDev
                     receivedBytes=output.Length;
                     if(activeMeter!=null)activeMeter.Invalidate();
                     await PaceTransfer(output.Length-start,clock.Elapsed.TotalSeconds);
-                    Notice(TransferProgress(output.Length,start,d.size,clock.Elapsed.TotalSeconds)+"   ·   "+d.title);
+                    if(DateTime.UtcNow>=progressAfter)Notice(TransferProgress(output.Length,start,d.size,clock.Elapsed.TotalSeconds)+"   ·   "+d.title);
                     if(pausedTransfer)throw new OperationCanceledException("Paused.");
                     if(block.Item2)break;
                 }
@@ -205,24 +255,31 @@ namespace Furrow.SiloDev
 #endif
         }
         async Task QueueSeason(string item){
-            var episodes=(await Request("season",new {item})).episodes;
-            if(!ConfirmDownload("Download "+episodes.Length+" episodes in original quality? Existing downloads will be kept.","Download season"))return;
-            foreach(var episodeId in episodes){
-                if(pausedTransfer)return;
-                await QueueMovie(episodeId);
+            if(!await EnqueueTitles(item,true,null,true))return;
+            // The queue remembers what is left after a pause, an error or a restart.
+            for(;;){
+                var next=ReadQueue().files.FirstOrDefault(f=>f.batch!=null && f.failures<3 && f.retry<=DateTime.UtcNow.Ticks);
+                if(next==null)break;
+                try{await RunQueuedFile(next,false);}
+                catch(Exception e){
+                    if(pausedTransfer || queueInterrupted || IsDisposed)throw;
+                    Log("Episode will be retried: "+e.Message);
+                }
             }
-            Notice("Season available offline.");
+            int left=ReadQueue().files.Count(f=>f.batch!=null);
+            Notice(left==0?"Season available offline.":left+(left==1?" episode":" episodes")+" did not download. Furrow will try again.");
         }
-        async Task QueueMovie(string item,string series=null){
-            var d=json.Deserialize<Download>(await Receive(await BeginRequest("add",new {item})));
+        async Task QueueMovie(string item,string series=null,string file=null){
+            var d=json.Deserialize<Download>(await Receive(await BeginRequest("add",new {item,file})));
             if(string.IsNullOrEmpty(d.id)||string.IsNullOrEmpty(d.file))throw new Exception("Missing download receipt.");
             var existing=Records().FirstOrDefault(x=>x.id==d.id);
             d.smart=series;
             if(existing!=null){
                 if(series!=null && existing.smart!=series)return;
-                if(series==null && existing.smart!=null){existing.smart=null;SaveRecord(existing);}
+                if(series==null && existing.smart!=null)UpdateRecord(existing,x=>x.smart=null);
                 if(existing.ready && File.Exists(MediaFile(existing))){Notice("Already downloaded.");return;}
                 existing.cover=d.cover??existing.cover;
+                existing.version=d.version??existing.version;
                 existing.series=d.series;existing.season=d.season;existing.episode=d.episode;
                 d=existing;d.ready=false;
             }
@@ -236,16 +293,13 @@ namespace Furrow.SiloDev
             foreach(var d in rows){
                 var current=registry.rows.FirstOrDefault(x=>x.id==d.id && x.file==d.file);
                 if(current==null || current.status=="revoked" || current.status=="cancelled" || current.status=="failed"){
-                    d.status="unavailable";SaveRecord(d);continue;
+                    UpdateRecord(d,x=>x.status="unavailable");continue;
                 }
-                d.status=current.status;SaveRecord(d);
+                UpdateRecord(d,x=>x.status=current.status);
                 if(d.ready && current.status=="downloading")await Request("complete",new {d.id,current.revision});
-                if(d.updated!=null){
-                    await Request("sync",new {progress=new {media_item_id=d.item,position_ms=(long)(d.seconds*1000),
-                        duration_ms=(long)(d.duration*1000),updated_at=d.updated}});
-                    d.updated=null;SaveRecord(d);
-                }
             }
+            int pending=await SyncProgress(ownerKey,shelf);
+            if(pending>0)Notice("Watch progress for "+pending+(pending==1?" title":" titles")+" is waiting to sync. Furrow will try again.");
         }
         sealed class Follow {
             public string series {get;set;}
@@ -297,12 +351,12 @@ namespace Furrow.SiloDev
         void InstallSmartDownloads(){
             var timer=new Timer{Interval=30000};
             timer.Tick+=async delegate{
-                if(checkingSmart || queueChecking || downloadPanel!=null || working || !WebAvailable || watchPage!=null || localView!=null)return;
+                if(relocating || checkingSmart || queueChecking || downloadPanel!=null || working || !WebAvailable || watchPage!=null || localView!=null)return;
                 checkingSmart=true;
                 try{
                     string scope=await CurrentScope();
                     if(IsDisposed || scope=="" || downloadPanel!=null || working || watchPage!=null || !WebAvailable)return;
-                    var path=Path.Combine(home,"Downloads",Hash(scope));
+                    var path=Path.Combine(DownloadRoot,Hash(scope));
                     if(!File.Exists(Path.Combine(path,"smart.settings")))return;
                     shelf=path;ownerKey=scope;
                     var settings=ReadSmart();
@@ -342,7 +396,8 @@ namespace Furrow.SiloDev
                     Notice("Checking  ·  "+show.title);
                     var plan=await Request("smart",new {show.item});
                     if(plan.series!=show.series)continue;
-                    foreach(var d in Records().Where(x=>x.smart==show.series && x.updated==null && plan.watched.Contains(x.item)).ToList()){
+                    foreach(var d in Records().Where(x=>x.smart==show.series && x.updated==null && plan.watched.Contains(x.item) &&
+                        !(localView!=null && localItem==x.item)).ToList()){
                         if(pausedTransfer || ownerKey!=await CurrentScope())return;
                         await DeleteDownload(d);
                     }
@@ -398,7 +453,7 @@ namespace Furrow.SiloDev
                 bar=new FlowLayoutPanel{AutoSize=true};
                 bar.Controls.Add(ShelfButton("Stop following   ·   "+follow.title,()=>{
                     settings.shows.Remove(follow);WriteSmart(settings);
-                    foreach(var d in Records().Where(x=>x.smart==follow.series)){d.smart=null;SaveRecord(d);}
+                    foreach(var d in Records().Where(x=>x.smart==follow.series).ToList())UpdateRecord(d,x=>x.smart=null);
                     Notice("Stopped following. Existing copies are now manual downloads.");RenderLibrary();
                 }));
                 library.Controls.Add(bar);
@@ -431,6 +486,16 @@ namespace Furrow.SiloDev
             }finally{
                 pausedTransfer=false;working=false;if(!IsDisposed)RenderLibrary();
             }
+        }
+        // Run a quick job beside a transfer, or as ordinary work when idle.
+        bool asking;
+        async void Aside(Func<Task> job){
+            if(!working){Work(job);return;}
+            if(asking || relocating || travelProbe!=null)return;
+            asking=true;
+            try{await job();}
+            catch(Exception e){Log("Request beside a transfer: "+e.Message);if(!IsDisposed)Answer(e.Message);}
+            finally{asking=false;if(!IsDisposed)RenderLibrary();}
         }
         void PauseDownload(){
             pausedTransfer=true;
@@ -612,7 +677,11 @@ namespace Furrow.SiloDev
                 if(!System.Text.RegularExpressions.Regex.IsMatch(key,"^[0-9A-F]{64}$")){
                     downloadPanel.BringToFront();shelf="";Notice("Select a profile in Silo to use Downloads.");return;
                 }
-                shelf=Path.Combine(home,"Downloads",key);
+                shelf=Path.Combine(DownloadRoot,key);
+                if(!Directory.Exists(Path.GetPathRoot(shelf))){
+                    downloadPanel.BringToFront();shelf="";
+                    Notice("The download folder is not connected. Reconnect the drive or choose another folder in Settings → Downloads.");return;
+                }
                 Directory.CreateDirectory(shelf);
                 if(scope!="")File.WriteAllLines(last,new[]{Hash(server.AbsoluteUri),key});
                 Notice(scope==""?"Offline  ·  Last active download profile":"Saved on this PC    ·    Original quality");
@@ -657,7 +726,11 @@ namespace Furrow.SiloDev
             activeMeter=null;
             int artworkBudget=1024*1024;
             while(library.Controls.Count>0)library.Controls[library.Controls.Count-1].Dispose();
-            var records=Records().OrderByDescending(x=>x.ready).ThenBy(x=>x.title).ToList();
+            var saved=Records().ToList();
+            var shows=saved.Where(x=>x.series!=null).GroupBy(x=>x.series).Where(g=>g.Count()>1).ToDictionary(g=>g.Key,g=>ShowName(g.First()));
+            Func<Download,string> group=x=>x.series!=null && shows.ContainsKey(x.series)?x.series:null;
+            var records=saved.OrderByDescending(x=>x.ready || group(x)!=null).ThenBy(x=>group(x)==null?x.title:shows[x.series],StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(x=>group(x)??"").ThenBy(x=>x.season??0).ThenBy(x=>x.episode??0).ThenBy(x=>x.title).ToList();
             savedCount=records.Count(x=>x.ready);
             savedBytes=records.Where(x=>x.ready).Sum(x=>x.size);
             shelfSettings.Visible=ownerKey!="" && shelf!="";
@@ -694,6 +767,8 @@ namespace Furrow.SiloDev
             if(!working && records.Count>0)
                 library.Controls.Add(ShelfButton("Travel mode   ·   Check offline playback",()=>Work(CheckTravel)));
             if(!working && item!=null)library.Controls.Add(ShelfButton("Download current title   ·   Original quality",()=>Work(()=>QueueMovie(item)),true));
+            bool transferring=working && transfer!=null && travelProbe==null;
+            if(ownerKey!="" && item!=null && (!working || transferring))VersionControls(item,width);
             if(!working && Episode(item))library.Controls.Add(ShelfButton("Download whole season",()=>Work(()=>QueueSeason(item))));
             if(!working && Episode(item))
                 library.Controls.Add(ShelfButton("Follow with Smart Downloads",()=>Work(()=>FollowShow(item))));
@@ -714,8 +789,21 @@ namespace Furrow.SiloDev
                 var usage=DiskUsage(records);
                 library.Controls.Add(new Label{Text=usage,Width=width,Height=50,ForeColor=RGB(Palette.Muted),
                     TextAlign=ContentAlignment.MiddleLeft,Tag=new {title="Storage on this PC",description=usage}});
+                var watched=records.Where(Finished).ToList();
+                if(!working && ownerKey!="" && watched.Count>0)
+                    library.Controls.Add(ShelfButton("Remove watched   ·   "+watched.Count,()=>RemoveWatched(watched)));
             }
+            string section=null;
             foreach(var d in records){
+                if(group(d)!=section && group(d)!=null){
+                    var members=records.Where(x=>x.series==d.series).ToList();
+                    int seen=members.Count(Finished);
+                    var count=members.Count+" episodes"+(seen>0?"   ·   "+seen+" watched":"")+"   ·   "+Storage(members.Where(x=>x.ready).Sum(x=>x.size));
+                    library.Controls.Add(new Label{Text=shows[d.series]+"   ·   "+count,UseMnemonic=false,AutoEllipsis=true,Width=width,Height=40,
+                        Font=new Font(Font.FontFamily,11,FontStyle.Bold),TextAlign=ContentAlignment.BottomLeft,
+                        Tag=new {title=shows[d.series],description=count,heading=true}});
+                }
+                section=group(d);
                 int gap=desktopPrefs.compact?5:15;
                 var row=new FlowLayoutPanel{Width=width,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,MinimumSize=new Size(width,0),
                     MaximumSize=new Size(width,0),WrapContents=true,BackColor=RGB(Palette.Panel),Padding=new Padding(16,gap,12,gap),Margin=new Padding(0,gap/2,0,3)};
@@ -731,7 +819,7 @@ namespace Furrow.SiloDev
                 if(poster!=null)details.Disposed+=delegate{poster.Dispose();};
                 string cover=null;
                 if(poster!=null && artworkBudget>=d.cover.Length){cover=d.cover;artworkBudget-=cover.Length;}
-                var description=(d.smart==null?"":"Smart  ·  ")+(d.status=="unavailable"?"No longer available":d.ready?"Saved   ·   "+Storage(d.size)+(d.seconds>0?"   ·   "+TimeSpan.FromSeconds(d.seconds).ToString(@"hh\:mm\:ss"):""):active?"Downloading…":"Incomplete   ·   "+Storage(bytes)+(d.size>0?"   ·   "+(int)(100*progress())+"%":""));
+                var description=(d.smart==null?"":"Smart  ·  ")+(d.status=="unavailable"?"No longer available":d.ready?"Saved   ·   "+(string.IsNullOrEmpty(d.version)?Storage(d.size):d.version)+(Finished(d)?"   ·   Watched":"")+(d.seconds>0?"   ·   "+TimeSpan.FromSeconds(d.seconds).ToString(@"hh\:mm\:ss"):""):active?"Downloading…":"Incomplete   ·   "+Storage(bytes)+(d.size>0?"   ·   "+(int)(100*progress())+"%":""));
                 string result;
                 if(travelResults.TryGetValue(d.id,out result))description=result+"   ·   "+description;
                 details.Controls.Add(new Label{Text=d.title,UseMnemonic=false,AutoEllipsis=true,Font=new Font(Font.FontFamily,11,FontStyle.Bold),Left=62,Width=space-62,Height=29});
@@ -752,14 +840,63 @@ namespace Furrow.SiloDev
                 };
                 row.Tag=new {title=d.title,d.item,d.series,cover,description,active,d.ready,known=d.size>0,fraction=progress()};
                 row.Controls.Add(details);
+                if((!working || transferring) && d.ready && File.Exists(MediaFile(d)) && d.status!="unavailable")
+                    row.Controls.Add(ShelfButton(d.seconds>0 && (d.duration<=0 || d.seconds<d.duration-1)?"Resume":"Play",()=>PlayLocal(d),true));
                 if(!working){
-                    if(d.ready && File.Exists(MediaFile(d)) && d.status!="unavailable")row.Controls.Add(ShelfButton(d.seconds>0 && (d.duration<=0 || d.seconds<d.duration-1)?"Resume":"Play",()=>PlayLocal(d),true));
-                    else if(!d.ready && ownerKey!="" && d.status!="unavailable")row.Controls.Add(ShelfButton("Resume download",()=>Work(()=>Transfer(d))));
-                    if(d.smart!=null)row.Controls.Add(ShelfButton("Keep",()=>{d.smart=null;SaveRecord(d);RenderLibrary();}));
+                    if(!d.ready && ownerKey!="" && d.status!="unavailable")row.Controls.Add(ShelfButton("Resume download",()=>Work(()=>Transfer(d))));
+                    if(d.smart!=null)row.Controls.Add(ShelfButton("Keep",()=>{UpdateRecord(d,x=>x.smart=null);RenderLibrary();}));
                     row.Controls.Add(ShelfButton("Remove",()=>RemoveLocal(d)));
                 }
                 library.Controls.Add(row);
             }
+        }
+        static string ShowName(Download d){
+            var match=System.Text.RegularExpressions.Regex.Match(d.title??"", @"^(.+?) · S\d+ E\d+(?: · |$)");
+            return match.Success?match.Groups[1].Value:d.title??"Series";
+        }
+        // Credits are rarely watched to the last second.
+        static bool Finished(Download d){return d.ready && d.duration>0 && d.seconds>=d.duration*.95;}
+        void RemoveWatched(List<Download> watched){
+            if(!ConfirmDownload("Remove "+watched.Count+" watched "+(watched.Count==1?"title":"titles")+" ("+Storage(watched.Sum(x=>x.size))+
+                ") from this PC and "+(watched.Count==1?"its":"their")+" Silo download list?","Remove watched"))return;
+            Work(async ()=>{
+                // Do not lose a watch position that Silo has not received.
+                await SyncProgress(ownerKey,shelf);
+                int removed=0;
+                foreach(var d in watched){
+                    var current=ReadRecord(RecordFile(d));
+                    if(current==null || current.updated!=null || !Finished(current))continue;
+                    if(pausedTransfer)return;
+                    await DeleteDownload(current);removed++;
+                }
+                Notice(removed+" removed."+(removed<watched.Count?" The rest are waiting to sync their progress.":""));
+            });
+        }
+        string versionItem;
+        DownloadVersion[] versionList;
+        void VersionControls(string item,int width){
+            if(versionItem!=item || versionList==null){
+                library.Controls.Add(ShelfButton("Choose version",()=>Aside(async ()=>{
+                    var found=(await Ask(ownerKey,"versions",new {item})).versions;
+                    if(found==null || found.Length<2){Answer("Silo has one version of this title.");return;}
+                    versionItem=item;versionList=found;
+                    Answer("Choose which version to save.");
+                })));
+                return;
+            }
+            var row=new FlowLayoutPanel{Width=width,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,MinimumSize=new Size(width,0),
+                MaximumSize=new Size(width,0),WrapContents=true,BackColor=RGB(Palette.Panel),Padding=new Padding(16,12,12,12)};
+            row.Tag=new {title="Choose a version",description=working?"Adds it to the queue.":"Saves the original file of the version you choose."};
+            foreach(var version in versionList){
+                var choice=version;
+                row.Controls.Add(ShelfButton("Save  "+choice.label,()=>{
+                    versionList=null;
+                    if(working)Aside(()=>EnqueueTitles(item,false,choice));
+                    else Work(()=>QueueMovie(item,null,choice.file));
+                }));
+            }
+            row.Controls.Add(ShelfButton("Close versions",()=>{versionList=null;RenderLibrary();}));
+            library.Controls.Add(row);
         }
         void RemoveLocal(Download d){
             if(!ConfirmDownload((ownerKey!=""?"Remove this download from this PC and its Silo download list?":"Remove this download from this PC?")+"\n"+d.title,"Furrow"))return;
@@ -853,7 +990,7 @@ namespace Furrow.SiloDev
             return "loadEpisode('https://offline.furrow.invalid/"+Hash(d.id)+".mkv',"+json.Serialize(resume)+")";
         }
         async void PlayLocal(Download d){
-            if(localView!=null || working)return;
+            if(localView!=null || relocating || travelProbe!=null || (working && transfer==null))return;
             if(!offlineSleep || !Episode(d.item))CancelEpisodeSleep();
             localItem=d.item;
             miniButton.Visible=true;
@@ -890,10 +1027,10 @@ namespace Furrow.SiloDev
                             d=next;localItem=d.item;lastSave=DateTime.MinValue;
                             await view.ExecuteScriptAsync(LocalSource(d));
                         }catch(Exception ex){
-                            if(view==localView){CloseLocal(false);Notice("Could not start the next download.");Log(ex.GetType().Name);}
+                            if(view==localView){CloseLocal(false);RenderLibrary();Notice("Could not start the next download.");Log(ex.GetType().Name);}
                         }
                     }));return;}
-                    if(message=="error"){CloseLocal(false);Notice("WebView2 cannot play this file. Use Silo online for server conversion.");return;}
+                    if(message=="error"){CloseLocal(false);RenderLibrary();Notice("WebView2 cannot play this file. Use Silo online for server conversion.");return;}
                     var values=json.Deserialize<double[]>(message);
                     if(values==null||values.Length!=3||values[1]<=0)return;
                     d.seconds=values[0];d.duration=values[1];d.updated=DateTime.UtcNow.ToString("o");
@@ -932,17 +1069,18 @@ namespace Furrow.SiloDev
                     "+LocalSource(d)+@";
                   </script>");
                 view.Focus();
-            }catch(Exception ex){if(localView==view){CloseLocal(false);Notice("Could not open download.");Log(ex.GetType().Name);}}
+            }catch(Exception ex){if(localView==view){CloseLocal(false);RenderLibrary();Notice("Could not open download.");Log(ex.GetType().Name);}}
         }
         void LocalAction(string action){
             var view=localView;
             if(view==null||view.CoreWebView2==null)return;
             var script=action=="toggle"?"v.paused?v.play():v.pause()":action=="rewind"||action=="left"?"v.currentTime-=10":
-                action=="forward"||action=="next"||action=="right"?"v.currentTime+=10":"";
+                action=="forward"||action=="next"||action=="right"?"v.currentTime+=10":
+                action=="louder"||action=="quieter"?"v.volume=Math.max(0,Math.min(1,v.volume"+(action=="louder"?"+":"-")+".05));v.muted=false":"";
             if(script!="")view.ExecuteScriptAsync(script);
         }
         void SaveLocal(Download d){
-            try{SaveRecord(d);}catch(IOException){Notice("Could not save progress.");}
+            try{UpdateRecord(d,x=>{x.seconds=d.seconds;x.duration=d.duration;x.updated=d.updated;});}catch(IOException){Notice("Could not save progress.");}
         }
         void CloseLocal(bool sync=true){
             var view=localView;if(view==null)return;

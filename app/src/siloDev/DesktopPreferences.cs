@@ -29,6 +29,7 @@ namespace Furrow.SiloDev
             public int startHour {get;set;}
             public int endHour {get;set;}
             public int limitKiB {get;set;}
+            public string downloadFolder {get;set;}
             public bool standardStreaming {get;set;}
             public bool autoMini {get;set;}
             public bool autoplay {get;set;}
@@ -67,6 +68,7 @@ namespace Furrow.SiloDev
                 var keys=Commands.Keys.Select(k=>Binding(prefs.keys,k)).ToArray();
                 if(!keys.All(ValidBinding) || keys.Distinct().Count()!=keys.Length)prefs.keys=null;
                 if(prefs.servers!=null)prefs.servers=prefs.servers.Where(s=>!string.IsNullOrEmpty(s) && ParseServer(s)!=null).Distinct().Take(20).ToList();
+                prefs.downloadFolder=LocalFolder(prefs.downloadFolder);
                 desktopPrefs=prefs;
             }catch(Exception e){Log("Desktop preferences: "+e.Message);}
         }

@@ -187,7 +187,7 @@ namespace Furrow.SiloDev
             }
             static void Shelf(Furrow f,string label)
             {
-                var b=Buttons(f.library).FirstOrDefault(x=>x.Text.StartsWith(label,StringComparison.Ordinal));
+                var b=Buttons(f.library).FirstOrDefault(x=>x.Text==label) ?? Buttons(f.library).FirstOrDefault(x=>x.Text.StartsWith(label,StringComparison.Ordinal));
                 if(b==null || !b.Visible || !b.Enabled)throw new Exception("Unavailable shelf control "+label);
                 b.PerformClick();
                 Console.WriteLine("PASS shelf click "+label);
@@ -387,7 +387,73 @@ namespace Furrow.SiloDev
                 f.RunDueQueue();
                 await Until(()=>!f.working && f.ReadQueue().files.Count==0,"automatic retry completes queued download");
                 Check(clock.ElapsedMilliseconds>=850 && f.Records().Single().ready,"bandwidth cap paces real offline bytes");
-                p.limitKiB=0;await f.DeleteDownload(f.Records().Single());f.RenderLibrary();
+                p.limitKiB=0;
+                await BesideTransfer(f);
+                foreach(var d in f.Records().ToArray())await f.DeleteDownload(d);
+                f.RenderLibrary();
+            }
+            // Hold one transfer open while playing a saved title and changing the queue.
+            static async Task BesideTransfer(Furrow f){
+                var core=f.web.CoreWebView2;
+                var saved=f.Records().Single();
+                var next=saved.item=="episode:3"?"episode:4":"episode:3";
+                await core.ExecuteScriptAsync(@"window.realRead=frOffline.read;window.holdBlock=false;frOffline.read=t=>{
+                    const reply=realRead(t);if(reply?.block)window.holdBlock=true;
+                    return window.holdBlock?false:reply;
+                }");
+                f.Work(()=>f.QueueMovie(next));
+                await WaitFor(core,"window.holdBlock");
+                Check(f.working && f.transfer!=null && f.transfer.item==next,"transfer in progress");
+                f.testAnswers.Enqueue(true);Shelf(f,"Queue season");
+                await Until(()=>!f.asking && f.ReadQueue().files.Count==3,"queue a season beside a transfer");
+                Shelf(f,"Unqueue");
+                Check(f.working && f.transfer!=null && f.ReadQueue().files.Count==2,"edit the queue without ending the transfer");
+                Shelf(f,"Play");
+                await Until(()=>f.localView!=null && f.localView.CoreWebView2!=null,"play a saved title beside a transfer");
+                await WaitFor(f.localView.CoreWebView2,"v.readyState>=2");
+                await f.localView.ExecuteScriptAsync("v.pause();v.volume=.5;v.muted=true");
+                f.PlayerAction("louder");f.PlayerAction("louder");f.PlayerAction("quieter");
+                Check(await f.localView.ExecuteScriptAsync("Math.abs(v.volume-.55)<.001 && !v.muted")=="true","gamepad volume for downloads");
+                Check(f.working && f.transfer!=null,"playback leaves the transfer running");
+                f.CloseLocal();
+                await core.ExecuteScriptAsync("frOffline.read=window.realRead;window.holdBlock=false");
+                f.EditQueue(plan=>plan.files.Clear());
+                f.PauseDownload();
+                await Until(()=>!f.working,"stop the held transfer");
+
+                var record=f.Records().Single(d=>d.item==saved.item);
+                record.seconds=20;record.duration=60;record.updated=DateTime.UtcNow.ToString("o");f.SaveRecord(record);
+                f.CloseDownloads();
+                synced=false;f.syncAfter=DateTime.MinValue;
+                await Until(()=>!f.syncing,"idle progress sync");
+                await f.SyncInBackground();
+                record=f.ReadRecord(f.RecordFile(record));
+                Check(synced && record.updated==null && record.seconds==20,"offline progress syncs while Downloads is closed");
+                f.ShowDownloads();
+                await Until(()=>f.downloadPanel!=null && f.library.Controls.Count>0 && !f.working,"reopen Downloads");
+            }
+            static async Task FolderTests(Furrow f){
+                var start=f.DownloadRoot;
+                var folder=Path.Combine(Path.GetTempPath(),"Furrow test "+Guid.NewGuid().ToString("N"));
+                var before=f.Records().OrderBy(d=>d.id).Select(d=>d.id+new FileInfo(f.MediaFile(d)).Length).ToArray();
+                Func<bool> intact=()=>f.Records().OrderBy(d=>d.id).Select(d=>d.id+new FileInfo(f.MediaFile(d)).Length).SequenceEqual(before);
+                try{
+                    bool stopped=false;
+                    try{await f.MoveDownloads(folder,text=>{},()=>true,true);}catch(OperationCanceledException){stopped=true;}
+                    Check(stopped && f.DownloadRoot==start && intact() && Shelves(folder).Length==0,"stopping a move keeps the original downloads");
+                    Check(await f.MoveDownloads(folder,text=>{},()=>false,true),"copy downloads to another drive");
+                    Check(f.DownloadRoot==folder && f.shelf.StartsWith(folder) && intact() && Shelves(start).Length==0,"copied downloads replace the original folder");
+                    f.desktopPrefs=new DesktopPreferences();f.ReadDesktopPreferences();
+                    Check(f.DownloadRoot==folder,"download folder persists");
+                    bool refused=false;
+                    try{f.CheckTarget(folder,Path.Combine(folder,"inside"));}catch(InvalidOperationException){refused=true;}
+                    Check(refused && LocalFolder(@"\\server\share")==null && LocalFolder("downloads")==null,"unsafe download folders rejected");
+                    await f.MoveDownloads(start,text=>{},()=>false);
+                    Check(f.DownloadRoot==start && f.desktopPrefs.downloadFolder==null && intact(),"return to the default folder");
+                }finally{
+                    if(Directory.Exists(folder))Directory.Delete(folder,true);
+                }
+                f.RenderLibrary();
             }
             static async Task EpisodeButtons(Furrow f)
             {
@@ -410,9 +476,22 @@ namespace Furrow.SiloDev
                 Shelf(f,"Download whole season");
                 await Until(()=>!f.working&&!f.Records().Any()&&f.transferStatus.Text.Contains("cancelled"),"cancel stops a season and removes only the incomplete transfer");
                 await QueueTests(f);
+                // One failure must not end the season, even outside the scheduled hours.
+                f.desktopPrefs.startHour=(DateTime.Now.Hour+3)%24;f.desktopPrefs.endHour=(f.desktopPrefs.startHour+1)%24;
+                await core.ExecuteScriptAsync(@"window.savedStart=frOffline.start;window.failedAdd=false;
+                    frOffline.start=(op,args)=>op==='add'&&args.item==='episode:2'&&!failedAdd?(failedAdd=true,null):savedStart.call(frOffline,op,args)");
                 f.testAnswers.Enqueue(true);
                 Shelf(f,"Download whole season");
-                await Until(()=>!f.working && f.Records().Count(d=>d.ready)==4,"season download");
+                await Until(()=>!f.working && f.Records().Count(d=>d.ready)==3,"season continues after a failed episode");
+                await core.ExecuteScriptAsync("frOffline.start=savedStart");
+                Check(f.ReadQueue().files.Single().item=="episode:2" && f.ReadQueue().files.Single().failures==1,"failed episode waits in the queue");
+                f.EditQueue(q=>q.files[0].retry=0);
+                f.RunDueQueue();
+                await Until(()=>!f.working && f.Records().Count(d=>d.ready)==4 && f.ReadQueue().files.Count==0,"season download");
+                f.desktopPrefs.startHour=f.desktopPrefs.endHour=0;
+                await WaitFor(core,"document.querySelector('.fr-show')?.innerText.includes('4 episodes')");
+                Check(await core.ExecuteScriptAsync("document.querySelectorAll('.fr-show').length===1 && document.querySelector('.fr-show h3').textContent==='Demo series'")=="true","saved episodes grouped by show");
+                await FolderTests(f);
                 var first=f.Records().Single(d=>d.item=="episode:1");
                 Check(f.NextLocal(first)==null,"offline autoplay defaults off");
                 await Choose(f,"Desktop preferences","Autoplay downloaded episodes");
@@ -450,7 +529,14 @@ namespace Furrow.SiloDev
                 await f.localView.ExecuteScriptAsync("v.currentTime=59.8");
                 await Until(()=>f.localView==null && !f.working,"episode timer prevents offline autoplay");
                 await Choose(f,"Desktop preferences","Autoplay downloaded episodes");
-                for(int i=3;i>=0;i--){
+                await Until(()=>f.Records().All(d=>d.updated==null),"finished episodes synced");
+                f.testAnswers.Enqueue(false);
+                Shelf(f,"Remove watched");
+                Check(f.Records().Count()==4 && f.testAnswers.Count==0,"keep watched episodes when declined");
+                f.testAnswers.Enqueue(true);
+                Shelf(f,"Remove watched");
+                await Until(()=>!f.working && f.Records().Select(d=>d.item).OrderBy(x=>x).SequenceEqual(new[]{"episode:3","episode:4"}),"remove watched episodes only");
+                for(int i=1;i>=0;i--){
                     f.testAnswers.Enqueue(true);
                     Shelf(f,"Remove");
                     await Until(()=>!f.working && f.Records().Count()==i,"remove episode");

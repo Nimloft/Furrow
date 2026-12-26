@@ -27,6 +27,7 @@ namespace Furrow.SiloDev
         void InstallDesktop(){
             TaskbarInit();
             InstallSmartDownloads();
+            InstallProgressSync();
             padTimer.Tick+=delegate{
                 if(!Enabled || ActiveForm!=this){held=null;padTimer.Interval=1000;return;}
                 try{

@@ -151,10 +151,14 @@ namespace Furrow.SiloDev {
                         var hours=Enumerable.Range(0,24).Select(n=>n.ToString("00")+":00").ToArray();
                         options("Queue start",hours,Math.Min(23,prefs.startHour),i=>prefs.startHour=i);
                         options("Queue end",hours,Math.Min(23,prefs.endHour),i=>prefs.endHour=i);
-                        note("Equal times allow starts all day. A file already downloading can finish. Failed items retry twice. Queued transfers follow the Smart Downloads metered network setting.");
+                        note("Download whole season starts at once and ignores this schedule. Equal times allow starts all day. A file already downloading can finish. Failed items retry twice. Queued transfers follow the Smart Downloads metered network setting.");
                         var rates=new[]{0,256,512,1024,2048,4096,8192,16384};
                         options("Download limit",rates.Select(r=>r==0?"Unlimited":r<1024?r+" KiB/s":r/1024+" MiB/s").ToArray(),
                             Array.IndexOf(rates,prefs.limitKiB),i=>prefs.limitKiB=rates[i]);
+                        note("Saved in "+DownloadRoot);
+                        command("Change download folder",()=>launch(ChooseDownloadFolder));
+                        if(prefs.downloadFolder!=null)command("Move back to the default folder",()=>launch(()=>RelocateDownloads(DefaultRoot)));
+                        note("Moves saved files to a folder or drive you choose. Keep an external drive connected while you use Downloads.");
                         note("The speed limit applies to manual, queued and Smart Downloads. Downloads shows the current queue and storage.");
                         if(web.CoreWebView2!=null && localView==null)command("Open Downloads     "+Hint(Keys.Control|Keys.D),()=>launch(ShowDownloads));
                     }else if(page=="Shortcuts"){
