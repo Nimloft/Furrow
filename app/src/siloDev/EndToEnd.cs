@@ -433,6 +433,66 @@ namespace Furrow.SiloDev
                 f.ShowDownloads();
                 await Until(()=>f.downloadPanel!=null && f.library.Controls.Count>0 && !f.working,"reopen Downloads");
             }
+            // Direct, CDN, CDN 2, 1080p, a lower 1080p transcode, and then Silo's own lowering.
+            static async Task ChainTests(Furrow f,Uri home,Uri second){
+                var core=f.web.CoreWebView2;var p=f.desktopPrefs;int before=probes;
+                var last=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);last.Start();
+                for(int i=0;i<4;i++){var c=Serve(last,true,"C");}
+                var third=new Uri("http://"+last.LocalEndpoint+"/");
+                Func<string,Task<bool>> page=async js=>await core.ExecuteScriptAsync("(()=>{try{return !!("+js+")}catch{return false}})()")=="true";
+                Func<int,string,Task> arrived=async(count,name)=>{
+                    await Until(()=>chainLog.Count>=count && f.watchPage!=null,name);
+                    await WaitFor(core,"document.querySelector('video') && frRoutes.started()");
+                };
+                try{
+                    f.SetRoute(third.AbsoluteUri,true);f.routeRetry=DateTime.MinValue;
+                    await Until(()=>f.routeSpeeds.Count==3 && !f.measuringRoutes,"check three addresses");
+                    Check(f.bestRoute==null && f.StallRoutes().SequenceEqual(new[]{second,third}),"buffering tries the other addresses in order");
+                    chainFixture=true;chainLog.Clear();
+                    await core.ExecuteScriptAsync(ChainPlayer+"history.pushState({},null,'/watch/movie:5?file=42');siloStart().then(siloVideo);void 0");
+                    await arrived(1,"start on the usual address");
+                    f.ForgetRoutes();f.routeRetry=DateTime.MinValue;
+                    await Until(()=>f.routeSpeeds.Count==3 && !f.measuringRoutes && f.watchPage!=null,"addresses are checked even when playback starts first");
+                    // Furrow's own detector: eight seconds without a picture.
+                    await arrived(2,"step 1: buffering moves to the second address");
+                    Check(f.server==second && f.homeServer==home && chainLog[1]=="B auto 1200 90000","the title continues at its own time, not the video clock: "+chainLog[1]);
+                    Check(f.stallNotice.Visible,"a message says what changed");
+                    await f.CheckStall();await core.ExecuteScriptAsync("siloLower(1300)");
+                    await arrived(3,"step 2: Silo's own signal moves to the third address");
+                    Check(f.server==third && f.homeServer==home && chainLog[2]=="C auto 1300 90000","quality stays the same while an address is left: "+chainLog[2]);
+                    await f.CheckStall();await core.ExecuteScriptAsync("siloLower(1400)");
+                    await arrived(4,"step 3: lower to 1080p");
+                    Check(f.server==third && chainLog[3]=="C 1080p 1400 -" && f.stallNotice.Text.EndsWith("Now 1080p"),"1080p on the address already playing: "+chainLog[3]);
+                    await core.ExecuteScriptAsync("siloPost('s/replan',{operation:'track_change',quality_preference:'auto'});void 0");
+                    await Until(()=>chainLog.Count==5,"change the audio track");
+                    Check(chainLog[4]=="!C 1080p - -","a track change keeps 1080p: "+chainLog[4]);
+                    await f.CheckStall();await core.ExecuteScriptAsync("siloLower(1500)");
+                    await arrived(6,"step 4: lower the bitrate at 1080p");
+                    Check(chainLog[5]=="C 1080p-medium 1500 -" && f.stallNotice.Text.EndsWith("Now 1080p Medium"),"a 6 Mbps transcode: "+chainLog[5]);
+                    await f.CheckStall();await core.ExecuteScriptAsync("siloLower(1600)");
+                    await arrived(7,"step 5: the lowest 1080p bitrate");
+                    Check(chainLog[6]=="C 1080p-low 1600 -","a 3 Mbps transcode: "+chainLog[6]);
+                    await f.CheckStall();await core.ExecuteScriptAsync("siloLower(1700)");
+                    await Until(()=>chainLog.Count==8,"after that Silo lowers quality itself");
+                    Check(chainLog[7]=="!C auto - 4200" && f.server==third,"Silo's request is passed on unchanged: "+chainLog[7]);
+                    Check(probes==before,"the whole chain runs no speed test");
+
+                    // A new title starts with normal quality. A quality picked in Silo is left alone.
+                    chainLog.Clear();
+                    await core.ExecuteScriptAsync("history.pushState({},null,'/watch/movie:6?file=42');siloStart('2160p');void 0");
+                    await Until(()=>chainLog.Count==1,"start another title");
+                    Check(chainLog[0]=="C 2160p - 90000" && await page("frRoutes.lower()===''"),"another title keeps the quality chosen for it: "+chainLog[0]);
+                    await core.ExecuteScriptAsync("history.pushState({},null,'/item/movie:sample')");
+                    await Until(()=>f.watchPage==null && f.homeServer==null && f.server==home,"return to the usual address after the chain");
+
+                    // An outage is not a slow address.
+                    chainLog.Clear();last.Stop();
+                    Check(!await Answers(third) && await Answers(home),"an address that is down is not used");
+                }finally{
+                    chainFixture=false;last.Stop();f.routeAvoid.Clear();f.SetRoute(third.AbsoluteUri,false);
+                    if(f.stallNotice!=null)f.stallNotice.Hide();
+                }
+            }
             static async Task RouteTests(Furrow f,System.Net.Sockets.TcpListener listener){
                 var one=new Uri("https://one.example/");var two=new Uri("https://two.example/");
                 Func<int,int,RouteSpeed> speed=(kbps,ms)=>new RouteSpeed{serverId="s",profile="p",kbps=kbps,ms=ms,target=50000};
@@ -455,6 +515,10 @@ namespace Furrow.SiloDev
                 var saved=SavedRouteSpeeds(now.ToString("u")+"    silo.cdn.ompremium.cc    140 / 720.5 / — Mbps",now);
                 Check(saved.Count==2 && saved["silo.cdn.ompremium.cc"]==720500 && SavedRouteSpeeds(now.AddDays(-2).ToString("u")+"    x    1 / 2 / 3 Mbps",now).Count==0,"recent Omega speeds are a fallback");
 
+                var hosts=OmegaHosts.Select(h=>new Uri("https://"+h+"/")).ToArray();var mixed=new[]{hosts[2],hosts[0],hosts[1]};
+                Check(AfterRoute(hosts[0],mixed).SequenceEqual(new[]{hosts[1],hosts[2]}) && AfterRoute(hosts[1],mixed).SequenceEqual(new[]{hosts[2],hosts[0]}) &&
+                    AfterRoute(usual,new[]{usual,two,one}).SequenceEqual(new[]{two,one}),"Omega goes from Direct to CDN to CDN 2");
+
                 var core=f.web.CoreWebView2;var p=f.desktopPrefs;
                 // This test connects at another path. Later checks reopen the earlier shelf offline.
                 var shelfFile=Path.Combine(f.home,"last-shelf.txt");var lastShelf=File.ReadAllText(shelfFile);
@@ -468,10 +532,15 @@ namespace Furrow.SiloDev
                     f.address.Text=home.AbsoluteUri;f.LoadServer();
                     p.fastRoute=true;f.SetRoute(fast.AbsoluteUri,true);
                     Check(f.RouteAddresses().Single()==fast,"include another address of this server");
-                    await Until(()=>f.measuredRoutes!=DateTime.MinValue && !f.measuringRoutes,"measure both addresses");
+                    await Until(()=>f.measuredRoutes!=DateTime.MinValue && !f.measuringRoutes,"check both addresses");
+                    Check(probes==0,"checking addresses runs no speed test");
                     Check(f.bestRoute==null && f.RouteStatus(fast)=="Another profile is selected there","an address with another profile is not used");
                     quickProfile="one";f.ForgetRoutes();f.routeRetry=DateTime.MinValue;
+                    await Until(()=>f.measuredRoutes!=DateTime.MinValue && !f.measuringRoutes,"check again after changing profile");
+                    Check(probes==0 && f.bestRoute==null && f.RouteStatus(fast)=="Ready","an address is ready without a speed test");
+                    f.routeTest=true;f.routeRetry=DateTime.MinValue;
                     await Until(()=>f.bestRoute==fast && f.routeOffer!=null,"the faster address is offered");
+                    Check(probes==2 && !f.routeTest,"speeds are tested once, on request "+probes);
                     Console.WriteLine("Measured: "+f.RouteStatus(home)+" and "+f.RouteStatus(fast));
                     Check(f.SpeedHistory.Any(x=>x.address==fast.AbsoluteUri) && f.RouteHistory(fast).Contains("typical") && File.Exists(f.HistoryFile),"speed history is kept");
                     f.SetRouteRule(fast,"busy");f.SaveDesktopPreferences();f.ReadDesktopPreferences();p=f.desktopPrefs;
@@ -480,7 +549,7 @@ namespace Furrow.SiloDev
                     Check(f.RouteRule(fast)==null && f.RouteRule(home)=="always","only one address is pinned");
                     f.SetRouteRule(home,null);
                     var report=await f.TestReport();
-                    Check(report.Contains("Fastest address: on") && report.Contains("<address ") && !report.Contains(home.Host),"test report hides every address");
+                    Check(report.Contains("Several addresses: on") && report.Contains("<address ") && !report.Contains(home.Host),"test report hides every address");
                     Exception failure=null;bool opened=false;
                     using(var inspect=new Timer{Interval=100}){
                         inspect.Tick+=delegate{
@@ -538,15 +607,17 @@ namespace Furrow.SiloDev
                     await play("movie:7");
                     await Until(()=>f.homeServer==home && f.routeStarted && f.watchPage!=null,"play on the faster address again");
                     await core.ExecuteScriptAsync("frRoutes.stalled=()=>{frRoutes.stalled=()=>false;return true}");
-                    await Until(()=>f.stallOffer!=null && f.stallOffer.Visible,"buffering offers another address");
-                    Check(f.stallOffer.Text.Contains("Try ") && f.stallRoute==home,"the offer names the next address");
-                    f.stallOffer.PerformClick();
-                    await Until(()=>f.homeServer==null && f.server==home && f.watchPage!=null && routeStarts=="BA","playback moves after the offer is accepted");
+                    await Until(()=>f.homeServer==null && f.server==home && f.watchPage!=null && routeStarts=="BA","buffering moves playback to the other address");
+                    Check(f.stallNotice.Visible && f.stallNotice.Text.Contains("Now on "),"a message names the new address");
                     Check(f.CurrentItem()=="movie:7" && f.Avoided(fast) && f.bestRoute==null,"the buffering address is left alone");
                     f.routeAvoid.Clear();
                     await core.ExecuteScriptAsync("history.pushState({},null,'/item/movie:sample')");
                     await Until(()=>f.watchPage==null && f.bestRoute==fast,"the address is available again");
 
+                    await ChainTests(f,home,fast);
+
+                    f.routeTest=true;f.routeRetry=DateTime.MinValue;
+                    await Until(()=>f.bestRoute==fast && f.routeOffer!=null,"test speeds again");
                     routeStarts="";quickBroken=true;
                     await play("movie:8");
                     await Until(()=>f.homeServer==null && routeStarts=="A" && f.watchPage!=null,"a failed address plays on the usual one");

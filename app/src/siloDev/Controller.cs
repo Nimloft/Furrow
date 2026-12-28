@@ -81,7 +81,6 @@ namespace Furrow.SiloDev
         void PadAction(string key){
             if(keyboard!=null){KeyboardAction(key);return;}
             if(localView!=null){if(key=="back")CloseLocal();else PlayerAction(key=="search"?"subs":key);return;}
-            if(stallOffer!=null && stallOffer.Visible && key=="view"){stallOffer.PerformClick();return;}
             if(surface!=null && Controls.GetChildIndex(web)<Controls.GetChildIndex(surface)){
                 if(key=="back"){if(surface==downloadPanel)CloseDownloads();else CloseOmega();}
                 else if(key=="accept"||key=="left"||key=="right"||key=="up"||key=="down")PanelPad(key);

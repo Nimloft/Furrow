@@ -20,8 +20,18 @@ namespace Furrow.SiloDev
             // Two addresses of one server. The second is faster.
             static string routeProfile,quickProfile,routeStarts="";
             static bool quickBroken;
-            static async Task Serve(TcpListener listener,bool quick=false)
+            // Playback requests in order: address, quality, position and estimate. A replan starts with !.
+            static bool chainFixture;
+            static int probes;
+            static readonly System.Collections.Generic.List<string> chainLog=new System.Collections.Generic.List<string>();
+            // Stand in for Silo's player on a slow connection. Its clock starts 100 seconds into the title.
+            const string ChainPlayer="window.siloPost=(path,b)=>fetch('/api/v2/playback/'+path,{method:'POST',body:JSON.stringify({protocol_version:3,playback_attempt_id:'attempt',...b})});"+
+                "window.siloStart=(q='auto')=>siloPost('start',{file_id:'42',quality_preference:q,bandwidth_estimate_kbps:90000});"+
+                "window.siloLower=at=>{siloPost('s/replan',{operation:'quality_change',quality_preference:'auto',bandwidth_estimate_kbps:4200,bandwidth_estimate_source:'observed_rebuffer',position_seconds:at}).catch(()=>{});return true};"+
+                "window.siloVideo=()=>{const v=document.createElement('video');for(const [k,x] of Object.entries({currentTime:1100,paused:false,readyState:2,seeking:false,ended:false,error:null}))Object.defineProperty(v,k,{get:()=>x,set(){}});v.pause=()=>{};document.body.append(v)};";
+            static async Task Serve(TcpListener listener,bool quick=false,string name=null)
             {
+                name=name??(quick?"B":"A");
                 while (true)
                 using (var client = await listener.AcceptTcpClientAsync())
                 try {
@@ -55,12 +65,25 @@ namespace Furrow.SiloDev
                         await stream.WriteAsync(reply,0,reply.Length);continue;
                     }
                     if(request.Contains("/playback/bandwidth-probe?media_path=true&size=20000000 ")){
+                        probes++;
                         var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n");
                         await stream.WriteAsync(reply,0,reply.Length);
                         for(int i=0;i<20;i++){await stream.WriteAsync(new byte[32768],0,32768);await Task.Delay(quick?5:90);}
                         continue;
                     }
-                    if(routeProfile!=null && request.StartsWith("POST /api/v2/playback/start "))routeStarts+=quick?"B":"A";
+                    if(routeProfile!=null && request.StartsWith("POST /api/v2/playback/start "))routeStarts+=name;
+                    if(chainFixture && request.StartsWith("POST /api/v2/playback/")){
+                        var asked=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(new string(body));
+                        Func<string,string> field=key=>asked.ContainsKey(key)?Convert.ToString(asked[key],System.Globalization.CultureInfo.InvariantCulture):"-";
+                        var wanted=field("quality_preference");bool tall=wanted=="auto";
+                        chainLog.Add((request.Contains("/replan ")?"!":"")+name+" "+wanted+" "+field("start_position")+" "+field("bandwidth_estimate_kbps"));
+                        var plan=new {playback_plan=new {source=new {width=3840,height=2160,bitrate_kbps=60000},timeline=new {timeline_offset_seconds=100},
+                            effective_recipe=new {width=tall?3840:1920,height=tall?2160:1080,bitrate_kbps=tall?60000:wanted=="1080p-low"?3000:wanted=="1080p-medium"?6000:9000},
+                            available_qualities=new[]{new {label="2160p-low",display_name="4K Low",bitrate_kbps=10000},new {label="1080p-high",display_name="1080p High",bitrate_kbps=10000},
+                                new {label="1080p-medium",display_name="1080p Medium",bitrate_kbps=6000},new {label="1080p-low",display_name="1080p Low",bitrate_kbps=3000},new {label="720p-high",display_name="720p High",bitrate_kbps=4000}}}};
+                        var reply=Encoding.UTF8.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"+new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(plan));
+                        await stream.WriteAsync(reply,0,reply.Length);continue;
+                    }
                     if(quick && quickBroken && request.StartsWith("GET /watch/")){
                         var reply=Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         await stream.WriteAsync(reply,0,reply.Length);continue;
@@ -155,7 +178,8 @@ namespace Furrow.SiloDev
                     if(routeProfile!=null){
                         // Stand in for Silo: restore the saved sign-in, then start a watch route.
                         var signIn=Encoding.ASCII.GetBytes("<script>fetch('/api/v2/home/sections/sample/items',{headers:{'X-Profile-Id':'"+(quick?quickProfile:routeProfile)+"','X-Silo-Device-Id':'fixture',Authorization:'fixture'}});"+
-                            "if(location.pathname.startsWith('/watch/'))setTimeout(()=>fetch('/api/v2/playback/start',{method:'POST',body:'{\"file_id\":42}'}),300)</script>");
+                            (chainFixture?ChainPlayer+"if(location.pathname.startsWith('/watch/'))setTimeout(()=>siloStart().then(siloVideo),300)</script>":
+                            "if(location.pathname.startsWith('/watch/'))setTimeout(()=>fetch('/api/v2/playback/start',{method:'POST',body:'{\"file_id\":42}'}),300)</script>"));
                         await stream.WriteAsync(signIn,0,signIn.Length);
                     }
                 }catch(IOException ex){

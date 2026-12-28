@@ -132,7 +132,7 @@ namespace Furrow.SiloDev {
         // The usual address registers a download. A faster one may serve the file.
         readonly Dictionary<string,DateTime> downloadAvoid=new Dictionary<string,DateTime>();
         Uri DownloadRoute(){
-            if(!desktopPrefs.fastRoute || desktopPrefs.homeDownloads || homeServer!=null || DateTime.UtcNow-measuredRoutes>RouteAge)return null;
+            if(!desktopPrefs.fastRoute || desktopPrefs.homeDownloads || homeServer!=null)return null;
             RouteSpeed current;
             if(!routeSpeeds.TryGetValue(Home.AbsoluteUri,out current) || current.error!=null)return null;
             // Playback only needs enough speed. A download can use all of it.

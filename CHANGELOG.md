@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-### Fastest address
+### Several addresses
 
-- **F2 → Servers → Play from the fastest address** is for one Silo server with several addresses, such as direct and CDN. Furrow tests the addresses you include and opens each title on the fastest, then returns to your usual address after playback. It is off by default.
+- **F2 → Servers → Switch when playback keeps buffering** is for one Silo server with several addresses, such as direct and CDN. It is off by default.
+- When a stream keeps buffering, Furrow tries the next address, then 1080p, then a lower-bitrate 1080p transcode. It continues from the same position and stays on whatever works for the rest of the title. On Omega the order is Direct, CDN, CDN 2.
+- Furrow never tests speeds by itself. **Test speeds now** runs a test when you want one, and titles then open on the fastest address for 12 hours.
 - Every address keeps its own sign-in. Connect to each one once and choose the same profile. Furrow checks that both match before using an address, and plays on your usual address if another one fails.
-- If a stream keeps buffering, Furrow offers another address and continues from the same position. Select the message, or press **View** on a gamepad.
 - Choose **Always play from here** or **Avoid during busy hours** for each address.
-- **F2 → Servers** shows recent speeds for each address, with the typical and lowest result.
 - Downloads can come from the fastest address too. If that fails, the download continues from your usual address.
 
 ### Downloads

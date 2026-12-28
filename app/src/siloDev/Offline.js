@@ -161,9 +161,11 @@
       return {versions:versions(await data('watch/'+encodeURIComponent(args.item)))};
     }
     if(op==='speed'){
-      // Silo's own speed test on the path its media takes. Nothing is reported back.
+      // Which server and profile this address has. The speed test runs only on request.
       const result={profile:JSON.parse(owner)[2],serverId:'',ms:0,kbps:0,target:0};
       try{result.serverId=String((await data('system/identity')).server_id||'')}catch(e){if(signal.aborted||scope!==owner)throw e}
+      if(!args.test)return result;
+      // Silo's own speed test on the path its media takes. Nothing is reported back.
       let cap;
       for(let n=0;n<3;n++){
         const at=performance.now();cap=await data('playback/capabilities');

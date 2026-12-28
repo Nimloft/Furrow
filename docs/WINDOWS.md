@@ -14,26 +14,34 @@ and sign in inside Furrow. If Home already shows your library, the
 development build is connected. The development and installed builds
 have separate Windows profiles. Credentials do not belong in the repository.
 
-### Play from the fastest address
+### Switch when playback keeps buffering
 
 If one Silo server has several addresses, such as direct and CDN:
 
 1. Connect to each address once, sign in and choose the same profile. Finish on the address you want to use normally.
-2. Open **F2 → Servers**, turn on **Play from the fastest address** and include the others.
+2. Open **F2 → Servers**, turn on **Switch when playback keeps buffering** and include the others.
 
-Furrow uses Silo's own speed test, up to 20 MB for each address, while you browse titles. It repeats after ten minutes at the earliest and skips metered connections. A title opens on another address only when that address is at least 20% faster in a way playback can use. Speed above the highest bitrate Silo would send does not count. On servers without a speed test, Furrow uses an Omega comparison from the last day.
+If a stream keeps buffering, Furrow changes one thing at a time and continues from the same position:
 
-After playback Furrow returns to your usual address, where downloads and moments are kept. The next episode stays on the address already playing. Watch Party, channels, recap replays and titles with an automatic Intermission timer also stay on the usual address. **Ctrl+Shift+I** shows which address is playing.
+1. The next address. On Omega that is Direct, CDN, then CDN 2. Other servers follow the order you included them.
+2. 1080p, if the title is playing in 4K.
+3. A 1080p transcode at 6 Mbps, then 3 Mbps.
 
-If a stream keeps buffering, Furrow offers another included address for 30 seconds. Accept to continue there from the same position. Furrow then leaves the slow address alone for 30 minutes.
+A short message says what changed. Furrow stays on whatever works for the rest of the title. The next title starts at normal quality, and addresses that buffered are left alone for 30 minutes. If nothing is left, Silo can lower the quality further. An address must answer before Furrow moves to it, and nothing changes while your connection is down.
 
-Each address in **F2 → Servers** shows its recent speeds and has three choices:
+Silo decides which qualities a title offers, so a server without transcoding only changes address. A quality you choose in Silo’s player is never changed. To return to full quality, choose one there or reopen the title.
 
-- **Choose automatically** compares speeds.
+Furrow does not test speeds by itself. It checks once that each address reaches the same server and profile. **Test speeds now** uses Silo’s own speed test, up to 20 MB for each address, and is skipped on metered connections. For the next 12 hours titles open on another address when it is at least 20% faster in a way playback can use. An Omega comparison from the last day counts too.
+
+After playback Furrow returns to your usual address, where downloads and moments are kept. The next episode stays on the address already playing. Watch Party, channels, recap replays and titles with an automatic Intermission timer stay as they are. **Ctrl+Shift+I** shows which address is playing.
+
+Each address in **F2 → Servers** shows results from your speed tests and has three choices:
+
+- **Choose automatically** uses it when needed.
 - **Always play from here** uses that address whenever it works.
 - **Avoid during busy hours** leaves it out between the hours you set, 18:00 to 23:00 at first.
 
-**Download from the fastest address too** is on by default. Your usual address still keeps the download list. If the faster address fails, the download continues from the usual one.
+**Download from the fastest address too** is on by default and needs a speed test. Your usual address still keeps the download list. If the faster address fails, the download continues from the usual one.
 
 ### Omega routes
 

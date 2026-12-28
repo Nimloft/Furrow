@@ -199,11 +199,11 @@ namespace Furrow.SiloDev {
                         else command("Connect to another server     Ctrl+L",()=>launch(()=>Shortcut(Keys.Control|Keys.L)));
                         var usual=Home;
                         if(usual!=null){
-                            note("Fastest address");
-                            toggle("Play from the fastest address",prefs.fastRoute,v=>{
+                            note("Several addresses");
+                            toggle("Switch when playback keeps buffering",prefs.fastRoute,v=>{
                                 prefs.fastRoute=v;ForgetRoutes();dialog.BeginInvoke(new Action(()=>select(page)));
                             });
-                            note("For one Silo server with several addresses, such as direct and CDN. Furrow tests each one and opens a title on the fastest. Connect to each address once to sign in and choose the same profile.");
+                            note("For one Silo server with several addresses, such as direct and CDN. Furrow tries each one in turn, then 1080p, then a lower bitrate. Connect to each address once to sign in and choose the same profile.");
                             if(prefs.fastRoute){
                                 var known=(prefs.servers??new System.Collections.Generic.List<string>()).Concat(prefs.routes??new System.Collections.Generic.List<string>())
                                     .Concat(Omega(usual)?OmegaHosts.Select(h=>"https://"+h+"/"):new string[0]).Distinct().Where(x=>x!=usual.AbsoluteUri).Take(8).ToList();
@@ -234,8 +234,8 @@ namespace Furrow.SiloDev {
                                         options("Busy hours end",times,prefs.busyEnd,i=>prefs.busyEnd=i);
                                     }
                                     toggle("Download from the fastest address too",!prefs.homeDownloads,v=>prefs.homeDownloads=!v);
-                                    command("Test the addresses again",()=>launch(()=>{ForgetRoutes();routeRetry=DateTime.MinValue;}));
-                                    note("Tests run while you browse titles, up to 20 MB for each address, and never on a metered connection. Furrow returns to your usual address after playback.");
+                                    command("Test speeds now",()=>launch(()=>{routeTest=true;routeRetry=DateTime.MinValue;}));
+                                    note("Furrow never tests speeds by itself. A test uses up to 20 MB for each address and needs an unmetered connection. Titles then open on the fastest address for 12 hours.");
                                 }
                             }
                         }

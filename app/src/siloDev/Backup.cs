@@ -107,15 +107,15 @@ namespace Furrow.SiloDev {
         }
         string RouteReport(){
             var text=new StringBuilder();
-            text.AppendLine("Fastest address: "+(desktopPrefs.fastRoute?"on":"off"));
+            text.AppendLine("Several addresses: "+(desktopPrefs.fastRoute?"on":"off"));
             if(!desktopPrefs.fastRoute || Home==null)return text.ToString();
             text.AppendLine("  Playing away from the usual address: "+(homeServer!=null?"yes, "+server.Host:"no"));
-            text.AppendLine("  Last measured: "+(measuredRoutes==DateTime.MinValue?"not yet":measuredRoutes.ToLocalTime().ToString("HH:mm")));
+            text.AppendLine("  Last checked: "+(measuredRoutes==DateTime.MinValue?"not yet":measuredRoutes.ToLocalTime().ToString("HH:mm")));
             text.AppendLine("  Chosen for the next title: "+(bestRoute==null?"usual address":bestRoute.Host));
             foreach(var uri in new[]{Home}.Concat(RouteAddresses())){
                 RouteSpeed speed;
                 routeSpeeds.TryGetValue(uri.AbsoluteUri,out speed);
-                text.AppendLine("  "+uri.Host+": "+RouteStatus(uri)+(speed!=null && speed.error==null?" · "+speed.ms+" ms · enough at "+speed.target/1000+" Mbps":"")+
+                text.AppendLine("  "+uri.Host+": "+RouteStatus(uri)+(speed!=null && speed.kbps>0?" · "+speed.ms+" ms · enough at "+speed.target/1000+" Mbps":"")+
                     (RouteRule(uri)==null?"":" · rule "+RouteRule(uri))+" · recent "+RouteHistory(uri));
             }
             return text.ToString();
