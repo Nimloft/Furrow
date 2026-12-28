@@ -171,4 +171,4 @@ not remove a download folder you chose yourself.
 
 ## Previous versions
 
-[Windows guide for 0.9.0](https://github.com/Nimloft/Furrow/blob/v0.9.0/docs/WINDOWS.md)
+[Windows guide for 0.9.0](https://github.com/Nimloft/Furrow/blob/f00e812a50c9162c20cbaffc6f765c59997194a2/docs/WINDOWS.md)
