@@ -46,6 +46,11 @@
 - **Phone remote** controls Furrow from a phone on the same Wi-Fi. Scan the code to connect. It is off until you open it, stops with Furrow and uses a new code each time.
 - **Viewing stats** shows hours watched, top shows and top films for the month, the year or all time. It stays on your PC and you can turn it off or delete it.
 
+### Artwork
+
+- The large Home preview uses high-resolution artwork for every film and show. Titles that already had a summary used the small card image and looked blurry.
+- Artwork for the cards on screen loads in the background, so it is sharp as soon as you select one. This is skipped when the browser is set to save data.
+
 ### Backup and test report
 
 - **F2 → Desktop → Save a backup** keeps settings, shortcuts, server addresses and the open profile’s moments in one file. Sign-ins and downloads are not included.

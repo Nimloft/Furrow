@@ -65,6 +65,10 @@ namespace Furrow.SiloDev
                         var reply=Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         await stream.WriteAsync(reply,0,reply.Length);continue;
                     }
+                    if(request.StartsWith("GET /api/v2/artwork/wide?")){
+                        var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nConnection: close\r\n\r\n<svg xmlns='http://www.w3.org/2000/svg' width='3840' height='2160'><rect width='3840' height='2160' fill='#23506c'/></svg>");
+                        await stream.WriteAsync(response,0,response.Length);continue;
+                    }
                     if(request.StartsWith("GET /poster ") || request.StartsWith("GET /api/v2/artwork/") && !request.StartsWith("GET /api/v2/artwork/fallback ")){
                         var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nConnection: close\r\n\r\n<svg xmlns='http://www.w3.org/2000/svg' width='30' height='40'><rect width='30' height='40' fill='#23506c'/><circle cx='16' cy='14' r='8' fill='#ffd189'/><path d='M0 26L12 16L30 32V40H0' fill='#142539'/></svg>");
                         await stream.WriteAsync(response,0,response.Length);continue;
@@ -77,7 +81,7 @@ namespace Furrow.SiloDev
                         var response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"on\":true,\"bri\":"+brightness+"}");
                         await stream.WriteAsync(response,0,response.Length);continue;
                     }
-                    if(request.Contains("/api/v2/catalog/items/movie-preview") || request.Contains("/api/v2/catalog?source=query") || request.Contains("/api/v2/downloads") || request.Contains("/api/v2/capabilities/downloads") || request.Contains("/api/v2/watch/") || request.Contains("/api/v2/catalog/series/") || request.Contains("/api/v2/sync/progress")){
+                    if(request.Contains("/api/v2/catalog/items/movie-preview") || request.Contains("/api/v2/catalog/items/series-preview") || request.Contains("/api/v2/catalog?source=query") || request.Contains("/api/v2/downloads") || request.Contains("/api/v2/capabilities/downloads") || request.Contains("/api/v2/watch/") || request.Contains("/api/v2/catalog/series/") || request.Contains("/api/v2/sync/progress")){
                         var id=new {id="receipt",content_id="movie:sample",media_file_id="42",file_size=2184949198L,device_id="fixture",status=completed?"completed":"ready",revision=1,quality="original"};
                         object dataBody=new {};
                         bool file=request.Contains("/file ") && request.Contains("/api/v2/downloads/");
@@ -89,6 +93,7 @@ namespace Furrow.SiloDev
                                 new {language="de",format="ass",fetch_url="https://example.com/api/v2/downloads/x/subtitles/3"}}};
                         }
                         else if(request.Contains("capabilities"))dataBody=new {enabled=true,download_allowed=true,season_download=true};
+                        else if(request.Contains("-preview-large?backdrop_width="))dataBody=new {year=2012,overview="Large detail",backdrop_url="/api/v2/artwork/wide?token=fixture"};
                         else if(request.Contains("/catalog/items/movie-preview"))dataBody=new {year=2012,overview="Catalogue description",backdrop_url="/poster"};
                         else if(request.Contains("/catalog?source=query")){
                             bool more=!request.Contains("cursor=next");
@@ -703,6 +708,37 @@ namespace Furrow.SiloDev
                         await WaitFor(core,"document.querySelector('.fr-marquee p')?.textContent==='Catalogue description'");
                         Check(await core.ExecuteScriptAsync("document.querySelector('.fr-marquee').textContent.includes('2012')")=="true","incomplete Home cards load Silo catalogue details");
                         await core.ExecuteScriptAsync("document.querySelector('a[href$=movie-preview]').remove()");
+                        // Complete cards still carry small artwork. Both films and episodes must load the large version.
+                        foreach(var kind in new[]{"movie","episode"}){
+                            await core.ExecuteScriptAsync(@"{
+                              const kind='"+kind+@"',id=kind==='movie'?'movie-preview-large':'episode-art',link=document.createElement('a');
+                              furrowCatalogue.set(id,kind==='movie'?{title:'Large film',type:'movie',overview:'Row summary',backdrop_url:'/poster'}:
+                                {title:'Secret',series_title:'Large show',type:'episode',series_id:'series-preview-large',season_number:1,episode_number:1,series_backdrop_url:'/poster'});
+                              window.dispatchEvent(new Event('furrow-items'));
+                              link.href='/item/'+id;link.id='large-art';link.textContent='Large';
+                              window.artLoaded=false;window.firstArt=null;
+                              new PerformanceObserver((list,o)=>{if(list.getEntries().some(e=>e.name.includes('-preview-large?'))){window.artLoaded=true;o.disconnect()}}).observe({type:'resource'});
+                              document.querySelector('section.section-row').append(link);
+                            }");
+                            await WaitFor(core,"window.artLoaded");
+                            await Task.Delay(700);
+                            await core.ExecuteScriptAsync(@"{
+                              const box=document.querySelector('.fr-marquee');
+                              new MutationObserver((_,o)=>{
+                                if(!box.textContent.includes('Large'))return;
+                                const img=box.querySelector('.fr-backdrop-art');
+                                window.firstArt=img?img.naturalWidth+(img.classList.contains('fr-ready')?' ready':' fading'):'none';o.disconnect();
+                              }).observe(box,{childList:true});
+                              document.querySelector('#large-art').focus();
+                            }");
+                            await WaitFor(core,"window.firstArt!==null");
+                            var first=await core.ExecuteScriptAsync("window.firstArt");
+                            Check(first=="\"3840 ready\"","large "+kind+" artwork is loaded before its card is selected "+first);
+                            await WaitFor(core,"(()=>{const x=document.querySelectorAll('.fr-marquee .fr-backdrop-art');return x.length===1&&x[0].naturalWidth===3840&&x[0].classList.contains('fr-ready')&&!x[0].classList.contains('fr-small')})()");
+                            var art=await core.ExecuteScriptAsync("(()=>{const t=document.querySelector('.fr-marquee').textContent;return !t.includes('Secret')&&!t.includes('Large detail')&&(t.includes('Row summary')||t.includes('Large show'))||t})()");
+                            Check(art=="true","Home preview loads large artwork for a complete "+kind+" card "+art);
+                            await core.ExecuteScriptAsync("furrowCatalogue.delete('movie-preview-large');furrowCatalogue.delete('episode-art');document.querySelector('#large-art').remove()");
+                        }
                         await core.ExecuteScriptAsync(@"{const row=document.querySelector('section.section-row');
                           for(let i=1;i<=2;i++){
                             const id='episode:'+i,card=document.createElement('article');

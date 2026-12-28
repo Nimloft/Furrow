@@ -460,60 +460,123 @@
   }
   window.frCommandIcon=commandIcon;
   // Silage's marquee follows the active Silo card. No copied shelves,
-  // playback links. Fetch missing details only after selection settles.
-  const previews=new Map();
-  let previewTimer,previewRequest;
-  function cancelPreview(){
-    clearTimeout(previewTimer);
-    previewRequest?.abort();
+  // playback links. Home rows carry card-sized artwork, so the large version is
+  // loaded ahead of time for the cards on screen and is ready when one is selected.
+  const scenes=new Map(),HELD=48,LOADERS=3;
+  let waiting=[],loading=0,epoch=0,scanTimer;
+  function safeUrl(path){
+    try{
+      const u=new URL(path,location.href);
+      return !u.username&&!u.password&&(u.protocol==='https:'||u.origin===location.origin)?u.href:null;
+    }catch{return null}
   }
-  function requestPreview(id){
-    cancelPreview();
-    if(!window.frOffline?.preview||!/^(movie|series)[-:]/i.test(id)||previews.has(id))return;
-    previewTimer=setTimeout(async()=>{
-      const request=previewRequest=new AbortController();
-      const timeout=setTimeout(()=>request.abort(),6000);
+  async function loadArt(path,cls){
+    const href=path&&safeUrl(path);
+    if(!href)return null;
+    for(const src of new Set([originalArt(href),href])){
+      const img=el('img',cls);
+      let timeout;
+      img.alt='';img.decoding='sync';img.draggable=false;img.src=src;
       try{
-        const extra=await frOffline.preview(id,request.signal);
-        if(request.signal.aborted||shown?.id!==id)return;
-        if(previews.size>=64)previews.delete(previews.keys().next().value);
-        previews.set(id,extra);
-        shown=null;showSelection();
-      }catch{}finally{clearTimeout(timeout)}
-    },220);
+        await Promise.race([img.decode(),new Promise((_,fail)=>timeout=setTimeout(fail,20000))]);
+        return img;
+      }catch{img.removeAttribute('src')}finally{clearTimeout(timeout)}
+    }
+    return null;
   }
+  const canLoad=id=>!!window.frOffline?.preview&&/^(movie|series)[-:]/i.test(id);
+  async function loadScene(id){
+    if(!canLoad(id)||scenes.has(id)&&!(scenes.get(id).retry<Date.now()))return;
+    const mine=epoch,scene={extra:null,art:null,logo:null,done:false,slow:false};
+    scenes.set(id,scene);loading++;
+    try{
+      // The Silo session may not be ready when Home first appears.
+      for(let attempt=1;!scene.extra&&attempt<=3&&mine===epoch;attempt++){
+        try{scene.extra=await frOffline.preview(id,AbortSignal.timeout(10000))}
+        catch{if(attempt<3)await new Promise(r=>setTimeout(r,700*attempt))}
+      }
+      if(mine!==epoch)return;
+      if(scene.extra){
+        // Text need not wait for the pictures.
+        if(shown?.detail===id&&!shown.ep&&!shown.row?.overview){shown=null;showSelection()}
+        [scene.art,scene.logo]=await Promise.all([
+          loadArt(scene.extra.backdrop_url,'fr-backdrop-art'),loadArt(scene.extra.logo_url,'fr-title-art')]);
+        if(mine!==epoch)return;
+      }
+      scene.done=true;
+      if(shown?.detail===id)shown.arrived(scene);
+      // Do not keep asking for artwork Silo does not have.
+      if(!scene.art)scene.retry=Date.now()+60000;
+      for(const old of scenes.keys()){
+        if(scenes.size<=HELD)break;
+        if(old!==shown?.detail&&scenes.get(old).done)scenes.delete(old);
+      }
+    }finally{
+      if(mine===epoch){loading--;loadNext()}
+    }
+  }
+  function loadNext(){
+    while(loading<LOADERS&&waiting.length)loadScene(waiting.shift());
+  }
+  function clearScenes(){epoch++;loading=0;waiting=[];scenes.clear();clearTimeout(scanTimer);scanTimer=0}
+  function linkIds(link){
+    let id;
+    try{id=decodeURIComponent(link.pathname.split('/').filter(Boolean).pop())}catch{return null}
+    const row=metadata.get(id),ep=row?episode(row):/^episode[-:]/i.test(id);
+    // Episodes use their show's artwork.
+    return {id,row,ep,detail:ep?row?.series_id||'':id};
+  }
+  // Queue cards on screen first, then those just outside it.
+  function scan(){
+    scanTimer=0;
+    if(!stage||document.hidden||navigator.connection?.saveData)return;
+    const near=new Map();
+    for(const link of stage.querySelectorAll(cardLink)){
+      const r=link.getBoundingClientRect();
+      if(!r.width||r.bottom<0||r.top>innerHeight*1.4||r.right<0||r.left>innerWidth*1.3)continue;
+      const id=linkIds(link)?.detail;
+      if(!id||!canLoad(id))continue;
+      const held=scenes.get(id);
+      if(held&&!(held.retry<Date.now())){scenes.delete(id);scenes.set(id,held);continue} // Keep recently seen artwork longest.
+      const rank=r.top<innerHeight&&r.left<innerWidth?0:1;
+      if(!(near.get(id)<=rank))near.set(id,rank);
+    }
+    waiting=[...near].sort((a,b)=>a[1]-b[1]).slice(0,HELD-8).map(x=>x[0]);
+    loadNext();
+  }
+  function scanSoon(){if(stage&&!scanTimer)scanTimer=setTimeout(scan,250)}
+  document.addEventListener('scroll',scanSoon,{capture:true,passive:true});
+  window.addEventListener('resize',scanSoon);
   const cardLink='section.section-row a[href*="/item/"]';
   let stage,rail,marquee,selected,shown,settle;
   function clearSelection(){
-    clearTimeout(settle);cancelPreview();
+    clearTimeout(settle);clearTimeout(shown?.timer);
     selected?.removeAttribute('data-fr-selected');
     selected=shown=null;
     marquee?.replaceChildren();
   }
   function showSelection(){
     if(!stage?.contains(selected))return;
-    let id;
-    try{id=decodeURIComponent(selected.pathname.split('/').filter(Boolean).pop())}catch{return}
-    const row=metadata.get(id);
+    const ids=linkIds(selected);
+    if(!ids)return;
+    const {id,row,ep,detail}=ids;
     if(shown?.row===row&&shown?.id===id&&shown.link===selected)return;
-    const item=previews.has(id)?{...row,...previews.get(id)}:row;
-    const ep=item?episode(item):/^episode[-:]/i.test(id);
+    const ready=scenes.get(detail),extra=ready?.extra;
+    const item=extra&&!ep?{...extra,...Object.fromEntries(Object.entries(row||{}).filter(([,v])=>v!=null&&v!==''))}:row;
     const title=(ep?item?.series_title:item?.title)||selected.querySelector('img')?.alt||selected.ariaLabel||selected.textContent.trim();
     if(!title)return;
-    shown={id,row,link:selected};
-    if(!ep&&(!item?.overview||!item?.backdrop_url))requestPreview(id);
+    clearTimeout(shown?.timer);
+    const view=shown={id,row,link:selected,detail,ep};
     const copy=el('div','fr-marquee-copy'),name=el('strong','fr-marquee-name',title);
     const art=el('div','fr-scene');
     function picture(path,cls,parent){
-      if(!path)return;
-      let u;
-      try{u=new URL(path,location.href)}catch{return}
-      if(u.username||u.password||!(u.protocol==='https:'||u.origin===location.origin))return;
+      const href=path&&safeUrl(path);
+      if(!href)return;
       const img=el('img',cls);
       img.alt='';img.decoding='async';img.draggable=false;
       img.onload=()=>{img.classList.add('fr-ready');if(cls==='fr-title-art')name.hidden=true;else if(img.naturalWidth<innerWidth*.65||img.naturalHeight>img.naturalWidth)img.classList.add('fr-small')};
-      img.onerror=()=>{if(img.src!==u.href)img.src=u.href;else img.remove()};
-      parent.append(img);img.src=originalArt(u.href);
+      img.onerror=()=>{if(img.src!==href)img.src=href;else img.remove()};
+      parent.append(img);img.src=originalArt(href);
     }
     // An episode still or synopsis can disclose a spoiler. Only use series
     // artwork for episodes and keep the server's own card masking intact.
@@ -522,9 +585,37 @@
     const poster=selected.querySelector('img')||selected.closest('.media-card-longpress')?.querySelector('img');
     const fallback=!ep&&!item?.poster_is_episode_still&&(item?.poster_url||
       (/^(movie|series)[-:]/i.test(id)&&(poster?.currentSrc||poster?.src)));
-    picture(backdrop||fallback,'fr-backdrop-art',art);
+    const still=!ep&&item?.backdrop_is_episode_still;
+    const cardArt=()=>{if(!art.querySelector('img'))picture(backdrop||fallback,'fr-backdrop-art',art)};
+    function placeArt(img,fade){
+      const old=[...art.children].filter(x=>x!==img);
+      img.classList.toggle('fr-small',img.naturalWidth<innerWidth*.65||img.naturalHeight>img.naturalWidth);
+      img.classList.toggle('fr-ready',!fade);
+      art.append(img);
+      if(fade){img.getBoundingClientRect();img.classList.add('fr-ready')}
+      if(old.length)setTimeout(()=>old.forEach(x=>x.remove()),320);
+    }
+    function placeLogo(img){
+      const old=copy.querySelector('.fr-title-art');
+      if(!item?.logo_url||old===img||old?.naturalWidth>=img.naturalWidth)return;
+      img.classList.add('fr-ready');name.hidden=true;
+      if(old)old.replaceWith(img);else copy.append(img);
+    }
+    view.arrived=scene=>{
+      clearTimeout(view.timer);
+      if(scene.art&&!still)placeArt(scene.art,true);else cardArt();
+      if(scene.logo)placeLogo(scene.logo);
+    };
     copy.append(name);
-    picture(item?.logo_url,'fr-title-art',copy);
+    if(ready?.logo&&item?.logo_url)placeLogo(ready.logo);else picture(item?.logo_url,'fr-title-art',copy);
+    if(ready?.art&&!still)placeArt(ready.art,false);
+    else if(still||ready?.done||ready?.slow||!canLoad(detail))cardArt();
+    // Wait for the sharp picture. Use the card's only if it is slow or missing.
+    else view.timer=setTimeout(()=>{
+      const scene=scenes.get(detail);
+      if(scene)scene.slow=true;
+      if(shown===view)cardArt();
+    },2500);
     const minutes=item?.runtime||Math.round(item?.duration_seconds/60);
     const length=minutes>0?[minutes>=60&&Math.floor(minutes/60)+'h',minutes%60&&minutes%60+'m'].filter(Boolean).join(' '):'';
     const meta=[ep&&item?.season_number!=null&&'S'+item.season_number+' E'+item.episode_number,
@@ -532,13 +623,15 @@
     if(meta)copy.append(el('div','fr-marquee-meta',meta));
     if(item?.overview&&!ep&&!item.backdrop_is_episode_still)copy.append(el('p','',item.overview));
     marquee.replaceChildren(art,copy);
+    loadScene(detail);
   }
   function selectCard(link,first=false){
     if(!stage?.contains(link)||selected===link)return;
     selected?.removeAttribute('data-fr-selected');
     selected=link;selected.dataset.frSelected='';
-    clearTimeout(settle);cancelPreview();
-    if(first)showSelection();else settle=setTimeout(showSelection,150);
+    clearTimeout(settle);
+    // Ready artwork can appear almost at once. Otherwise wait until the pointer settles.
+    if(first)showSelection();else settle=setTimeout(showSelection,scenes.get(linkIds(link)?.detail)?.art?50:150);
   }
   function syncHome(page){
     if(stage!==page){
@@ -553,6 +646,7 @@
       }
       if(!stage.contains(selected))selectCard(stage.querySelector(cardLink),true);
       else if(shown?.link===selected||!shown)showSelection();
+      scanSoon();
     }
     const next=pageBar&&drawer?.querySelector('nav a svg,[data-sidebar=menu-button]:not(.fr-compare) svg')?drawer:null;
     if(rail!==next){
@@ -566,7 +660,7 @@
     const link=e.target.closest?.(cardLink)||card?.querySelector(cardLink);
     if(link)selectCard(link);
   });
-  window.addEventListener('furrow-profile-leaving',()=>{clearSelection();metadata.clear();previews.clear()});
+  window.addEventListener('furrow-profile-leaving',()=>{clearSelection();metadata.clear();clearScenes()});
   function tools(page){
     drawer=document.querySelector('aside:has(.sidebar-logo),.sidebar-inner,[data-sidebar=sidebar]');
     addSpeedTest();
