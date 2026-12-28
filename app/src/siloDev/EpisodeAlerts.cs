@@ -74,21 +74,22 @@ namespace Furrow.SiloDev {
             if(IsDisposed || relocating || plan.series!=show.series)return;
             var fresh=Enumerable.Range(0,plan.episodes.Length).Where(i=>!show.known.Contains(plan.episodes[i])).ToList();
             if(fresh.Count==0)return;
-            bool on=false,download=false;
-            EditAlerts(folder,list=>{
-                // It can have been switched off while Silo answered.
-                var entry=list.FirstOrDefault(x=>x.series==show.series);if(entry==null)return;
-                on=true;download=entry.download;entry.known=entry.known.Union(plan.episodes).ToList();
-            });
-            if(!on)return;
-            if(download){
+            // It can have been switched off while Silo answered.
+            var current=ReadAlerts(folder).FirstOrDefault(x=>x.series==show.series);
+            if(current==null)return;
+            bool download=false;
+            // Queue first. If that fails, the episodes stay new and the next check tries again.
+            if(current.download){
                 var path=Path.Combine(folder,"queue.settings");
-                var queue=File.Exists(path)?json.Deserialize<DownloadPlan>(File.ReadAllText(path)):new DownloadPlan();
-                foreach(int i in fresh)if(!queue.files.Any(x=>x.item==plan.episodes[i]))
-                    queue.files.Add(new PendingFile{item=plan.episodes[i],title=plan.labels[i],quality=Quality});
-                SaveJson(path,queue);
-                if(shelf==folder)RenderLibrary();
+                var queue=ReadQueue(path);
+                var saved=RecordsIn(folder).Where(d=>d.ready && d.status!="unavailable" && File.Exists(Path.Combine(folder,Hash(d.id)+".mkv"))).Select(d=>d.item).ToList();
+                foreach(int i in fresh)if(!saved.Contains(plan.episodes[i]) && !queue.files.Any(x=>x.item==plan.episodes[i])){
+                    queue.files.Add(new PendingFile{item=plan.episodes[i],title=plan.labels[i],quality=Quality});download=true;
+                }
+                if(download)SaveJson(path,queue);
             }
+            EditAlerts(folder,list=>{foreach(var x in list.Where(x=>x.series==show.series))x.known=x.known.Union(plan.episodes).ToList();});
+            if(download && shelf==folder)RenderLibrary();
             Alert((fresh.Count==1?"New episode: "+plan.labels[fresh[0]]:fresh.Count+" new episodes of "+plan.title)+(download?". Added to the download queue.":""));
             alertItem=plan.episodes[fresh[0]];
         }

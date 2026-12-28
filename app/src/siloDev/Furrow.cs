@@ -215,7 +215,15 @@ namespace Furrow.SiloDev
                 if(HandOver(form.PipeName,open)){form.Dispose();return 0;}
                 form.RequestOpenLater(open);
             }
+            // Starting Furrow again shows the window that is open, or hidden in the tray, instead
+            // of a second copy that shares its settings and downloads.
+            bool first=true;
+            System.Threading.Mutex running=null;
+            try{running=new System.Threading.Mutex(false,form.PipeName,out first);}
+            catch(UnauthorizedAccessException){first=false;}
+            if(!first && open==null && HandOver(form.PipeName,"show")){form.Dispose();if(running!=null)running.Dispose();return 0;}
             Application.Run(form);
+            if(running!=null)running.Dispose();
             if(form.restartRequested){
                 try{
                     System.Diagnostics.Process.Start(Application.ExecutablePath,form.automaticRetry?"--recovered":"");

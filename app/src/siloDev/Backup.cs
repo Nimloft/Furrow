@@ -28,7 +28,7 @@ namespace Furrow.SiloDev {
             if(WebAvailable && web.CoreWebView2!=null && homeServer==null && await SafeScope()!="")
                 moments=json.Deserialize<string>(await web.ExecuteScriptAsync("window.frMoments?.backup()||''"));
             return json.Serialize(new BackupFile{furrow="backup",version=1,settings=settings,cinema=Routine(),
-                appearance=File.Exists(OptionsFile)?File.ReadAllLines(OptionsFile):null,
+                appearance=OptionRows(),
                 server=Home==null?null:Home.AbsoluteUri,moments=string.IsNullOrEmpty(moments)?null:moments});
         }
         // Returns what to tell the person. Nothing changes unless the whole file is readable.
@@ -47,7 +47,7 @@ namespace Furrow.SiloDev {
             desktopPrefs=next;SaveDesktopPreferences();
             if(backup.appearance!=null && backup.appearance.Length<20){
                 File.WriteAllLines(OptionsFile,backup.appearance);
-                reduceMotion=highlight=false;themed=true;ReadOptions();
+                zoom=100;reduceMotion=highlight=false;themed=true;ReadOptions();
             }
             if(backup.cinema!=null && backup.cinema.Length==3 && backup.cinema.All(x=>x!=null) && (backup.cinema[2]=="" || LocalLamp(backup.cinema[2])))
                 File.WriteAllLines(RoutineFile,backup.cinema);
@@ -56,8 +56,8 @@ namespace Furrow.SiloDev {
             var result="Settings and server addresses restored.";
             if(!string.IsNullOrEmpty(backup.moments)){
                 bool ready=WebAvailable && web.CoreWebView2!=null && homeServer==null && await SafeScope()!="";
-                var done=ready?await web.ExecuteScriptAsync("(()=>{try{frMoments.merge("+json.Serialize(backup.moments)+");return true}catch{return false}})()"):"false";
-                result+=done=="true"?" Moments were added to the open profile.":" Open your Silo profile and restore again to add moments.";
+                var done=ready?await web.ExecuteScriptAsync("(()=>{try{return frMoments.merge("+json.Serialize(backup.moments)+")?1:0}catch{return -1}})()"):"-1";
+                result+=done=="1"?" Moments were added to the open profile.":done=="0"?" The open profile already has its moments.":" Open your Silo profile and restore again to add moments.";
             }
             if(server==null && backup.server!=null && ParseServer(backup.server)!=null)address.Text=backup.server;
             return result;

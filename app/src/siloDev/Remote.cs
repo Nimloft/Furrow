@@ -53,6 +53,12 @@ namespace Furrow.SiloDev {
             var r=remote;if(r==null)return;
             remote=null;r.listener.Stop();Log("Phone remote stopped.");
         }
+        // The PC can get another address after sleep or on another network. The old code is dead then.
+        static bool RemoteMoved(string host,IEnumerable<IPAddress> here){return !here.Any(x=>x.ToString()==host.Split(':')[0]);}
+        static IEnumerable<IPAddress> HereNow(){
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(x=>x.OperationalStatus==OperationalStatus.Up)
+                .SelectMany(x=>x.GetIPProperties().UnicastAddresses).Select(x=>x.Address).Where(x=>x.AddressFamily==AddressFamily.InterNetwork).ToList();
+        }
         string RemoteAddress {get{return remote==null?null:"http://"+remote.host+"/#"+remote.code;}}
         async Task AcceptRemote(RemoteServer r){
             for(;;){
@@ -109,15 +115,20 @@ namespace Furrow.SiloDev {
             var parts=body.Split('|');long count;
             if(parts.Length!=4 || parts[0].Length!=16 || !long.TryParse(parts[1],out count) || count<1 ||
                 !(parts[2]=="state" || RemoteKeys.Contains(parts[2]) || RemoteActions.Contains(parts[2])))return null;
-            string expected;
+            string expected,session=r.session;
             using(var hmac=new HMACSHA256(r.key))
-                expected=BitConverter.ToString(hmac.ComputeHash(Encoding.ASCII.GetBytes(r.session+"|"+parts[0]+"|"+parts[1]+"|"+parts[2]))).Replace("-","").ToLowerInvariant();
+                expected=BitConverter.ToString(hmac.ComputeHash(Encoding.ASCII.GetBytes(session+"|"+parts[0]+"|"+parts[1]+"|"+parts[2]))).Replace("-","").ToLowerInvariant();
             int different=expected.Length^parts[3].Length;
             for(int i=0;i<expected.Length && i<parts[3].Length;i++)different|=expected[i]^parts[3][i];
             if(different!=0)return null;
             lock(r.seen){
                 long last;
-                if(r.seen.TryGetValue(parts[0],out last)?count<=last:r.seen.Count>=200)return null;
+                if(session!=r.session || r.seen.TryGetValue(parts[0],out last) && count<=last)return null;
+                if(!r.seen.ContainsKey(parts[0]) && r.seen.Count>=200){
+                    // Every page load counts as a new phone. A new session clears the list and
+                    // ends every earlier signature. Open pages ask for it and carry on.
+                    r.seen.Clear();r.session=RandomHex(8);return null;
+                }
                 r.seen[parts[0]]=count;
             }
             return parts[2];
@@ -138,6 +149,7 @@ namespace Furrow.SiloDev {
             stream.Write(head,0,head.Length);stream.Write(data,0,data.Length);stream.Flush();
         }
         void ShowRemote(){
+            if(remote!=null && RemoteMoved(remote.host,HereNow()))StopRemote();
             if(remote==null){
                 var address=LocalAddress();
                 if(address==null){DesktopPrompt(this,"Connect this PC to your home network first.",AppName);return;}

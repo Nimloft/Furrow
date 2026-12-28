@@ -63,7 +63,7 @@ Downloads cache a small poster when available. Partial files show download progr
 Press **F2** to open settings. Use **Ctrl+F** to search across sections and edit matching controls. Clear the search to return to the selected page. Changes apply immediately unless an editor has a Save button. **Shift+F2** opens the quick tools menu.
 
 - **Playback** controls mini mode, offline autoplay, the sleep timer and cinema automation. The mini player’s controls appear when you move the pointer and hide after two seconds. Turn on edge snapping or 16:9 resizing, or choose an opacity from 50 to 100 percent.
-- **Desktop** lets you minimise to the Windows notification area while transfers continue. Double-click the tray icon to restore Furrow or right-click it for playback and exit. Closing the window still exits. Optional alerts cover transfers, verified updates and sleep timers. Windows notification settings can silence these alerts.
+- **Desktop** lets you minimise to the Windows notification area while transfers continue. Double-click the tray icon or start Furrow again to restore the window, or right-click the icon for playback and exit. Closing the window still exits. Optional alerts cover transfers, verified updates and sleep timers. Windows notification settings can silence these alerts.
 - **Desktop** also controls startup. Furrow remembers window placement. Turn on page restoration to reopen supported library and title pages. Playback restoration opens a Silo watch route and uses Silo’s saved position. Party links, query parameters and offline playback are excluded.
 - **Appearance** offers Noir (OLED black), Slate, Light and Follow Windows, plus four accent colours and a custom RGB or hex picker. Apply saves the previewed colour. Compact density fits more rows in settings and Downloads. Reduce motion skips panel transitions. Choose the interface scale or turn off Furrow styling to return to Silo’s look.
 - **Downloads** sets the daily queue window and speed limit. **Shortcuts** configures player keys and optional global controls. When enabled, Ctrl+Shift+F7 rewinds ten seconds, Ctrl+Shift+F8 toggles playback and Ctrl+Shift+F9 advances ten seconds.
@@ -84,7 +84,7 @@ Both playback options start off. These settings apply to this Windows app profil
 
 On a title page press **Ctrl+D → Add to queue**, or use **Queue season** on an episode. The queue belongs to the current server, device and profile. Pause it to reorder waiting titles with **Move up** or remove them with **Unqueue**. The **Download current title** and **Download whole season** commands start immediately. A whole season goes to the front of the queue and ignores the schedule and metered network setting. If an episode fails, the rest continue and Furrow retries it.
 
-You can play saved titles, add to the queue and reorder it while a title downloads. **Choose version** appears on title pages and lists the files Silo offers. Seasons and Smart Downloads use Silo’s first listed version.
+You can play saved titles, add to the queue and reorder it while a title downloads. **Choose version** appears on title pages and lists the files Silo offers. Seasons and Smart Downloads use the quality set in **F2 → Downloads**.
 
 ### Offline player
 
@@ -92,17 +92,18 @@ You can play saved titles, add to the queue and reorder it while a title downloa
 - **Skip intro**, **Skip recap** and **Skip credits** appear when Silo has the times. Press **S**, or **A** on a gamepad. When credits run to the end and autoplay is on, the button opens the next episode.
 - **Options** sets subtitle size, position and timing, and Night sound. Press **G** to show subtitles earlier, **H** for later and **N** for Night sound.
 - Point at the timeline to preview a scene. Lighter sections mark the intro and credits. Press **Space** to pause, the arrow keys to seek and change volume, **M** to mute and **F** for fullscreen.
+- A title watched to at least 95% starts again from the beginning.
 - **Speed** runs from 0.75× to 2× with natural pitch. Press **<** or **>**. Furrow remembers the speed and subtitle language.
 
 Titles downloaded with an earlier version get subtitles and skip points the next time Downloads refreshes while signed in.
 
-**F2 → Downloads → Season and Smart quality** applies to whole seasons and Smart Downloads. If a title has no file at that quality, Furrow takes the next lower one, or Silo’s first file.
+**F2 → Downloads → Season and Smart quality** applies to whole seasons and Smart Downloads. If a title has no file at that quality, Furrow takes the next lower one, or the closest higher one if there is none. If Silo does not list resolutions, it takes Silo’s first file.
 
 ### Download folder
 
 **F2 → Downloads → Change download folder** moves saved files to a “Furrow Downloads” folder in the location you choose. Pause transfers and stop offline playback first. Furrow copies to another drive before deleting the originals, and you can stop the move at any time. Network paths are not supported. Drives formatted as FAT32 cannot hold files over 4 GB. Keep an external drive connected while you use Downloads.
 
-Queued starts follow local time. Equal start and end hours mean all day. An overnight window can run from 22:00 to 06:00. Furrow must be open and signed in. A transfer already running can finish after the window closes. Failed items retry after 30 and 60 seconds, then wait for a manual retry. The speed setting limits average file transfer speed, including immediate and Smart downloads.
+Queued starts follow local time. Equal start and end hours mean all day. An overnight window can run from 22:00 to 06:00. Furrow must be open and signed in. A transfer already running can finish after the window closes. Failed items retry after 30 and 60 seconds, then wait for a manual retry. Smart Downloads carries on with your other shows if one cannot be checked. The speed setting limits average file transfer speed, including immediate and Smart downloads.
 
 Open **Ctrl+D** to see saved manual and Smart downloads, partial files and free disk space. Two or more episodes of a show are grouped together. **Remove watched** deletes titles you have watched to at least 95% after their progress syncs. During a transfer Furrow shows average speed since the last start or resume. When the file size is known it also shows percentage and estimated time remaining for the current file.
 
@@ -135,15 +136,15 @@ Open **Ctrl+D → Travel mode** to check each saved video. Furrow compares file 
 
 These options are in **F2 → Playback**.
 
-- **Turn on Windows HDR for HDR titles** works on a screen that Windows lists as HDR capable. The screen can go black for a moment. HDR stays on between episodes and turns off about five seconds after you leave the player. If HDR was already on, Furrow leaves it on. After a crash Furrow turns HDR off the next time it starts.
-- **Night sound** lifts speech and softens loud scenes, in stereo. Some streams come from a host that does not let Furrow process the sound. They play normally and the title bar says so.
+- **Turn on Windows HDR for HDR titles** works on a screen that Windows lists as HDR capable. The screen can go black for a moment. HDR stays on between episodes and turns off about five seconds after you leave the player. If HDR was already on, Furrow leaves it on. If Windows does not turn it off, Furrow tries again every 30 seconds while open. After a crash Furrow turns HDR off the next time it starts.
+- **Night sound** lifts speech and softens loud scenes, in stereo. Some streams come from a host that does not let Furrow process the sound. They play normally and the title bar says so. Furrow tries again with the next title.
 - **Fullscreen on** picks a screen. If it is not connected, Furrow uses the screen it is on.
 
 ### Phone remote
 
 Open **F2 → Desktop → Phone remote** and scan the code with your phone. Both devices need the same Wi-Fi. If Windows asks, allow Furrow on private networks.
 
-The remote is off until you open it. It stops when you choose **Turn off** or close Furrow, and each start has a new code. Anyone with the code can press the remote's buttons, so share it only with people you trust. Requests are signed with the code, which is never sent over the network. The connection is not encrypted, so the title and position could be read by someone else on the same network. The remote cannot open files, settings or your Silo session.
+The remote is off until you open it. It stops when you choose **Turn off** or close Furrow, and each start has a new code. Scan again if the PC changes network. Anyone with the code can press the remote's buttons, so share it only with people you trust. Requests are signed with the code, which is never sent over the network. The connection is not encrypted, so the title and position could be read by someone else on the same network. The remote cannot open files, settings or your Silo session.
 
 ### New episode alerts
 

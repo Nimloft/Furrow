@@ -27,9 +27,10 @@ namespace Furrow.SiloDev {
         PendingFile queuedFile;
         bool Queued(PendingFile file){return queuedFile!=null && queuedFile.item==file.item && queuedFile.file==file.file;}
         string QueuePath {get{return Path.Combine(shelf,"queue.settings");}}
-        DownloadPlan ReadQueue(){
-            if(!File.Exists(QueuePath))return new DownloadPlan();
-            var plan=json.Deserialize<DownloadPlan>(File.ReadAllText(QueuePath));
+        DownloadPlan ReadQueue(){return ReadQueue(QueuePath);}
+        DownloadPlan ReadQueue(string path){
+            if(!File.Exists(path))return new DownloadPlan();
+            var plan=json.Deserialize<DownloadPlan>(File.ReadAllText(path));
             if(plan==null || plan.files==null || plan.files.Any(f=>f==null || string.IsNullOrEmpty(f.item)))
                 throw new InvalidDataException("Cannot read download queue.");
             return plan;
@@ -174,7 +175,12 @@ namespace Furrow.SiloDev {
             // Titles may have been added or reordered during the transfer.
             EditQueue(plan=>{
                 var entry=Entry(plan,file);
-                if(problem==null)plan.files.Remove(entry);
+                if(problem==null){
+                    plan.files.Remove(entry);
+                    // Pause can arrive once the video is saved, while its subtitles are.
+                    if(cancelledTransfer!=null)plan.files.RemoveAll(x=>file.batch!=null && x.batch==file.batch);
+                    else if(pausedTransfer && !restricted)plan.paused=true;
+                }
                 else if(restricted || queueInterrupted)return;
                 else if(cancelledTransfer!=null)plan.files.RemoveAll(x=>x==entry || (file.batch!=null && x.batch==file.batch));
                 else if(pausedTransfer)plan.paused=true;

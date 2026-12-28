@@ -92,12 +92,13 @@ namespace Furrow.SiloDev
             }
         }
 
+        string[] OptionRows(){return new[] { zoom.ToString(), reduceMotion ? "motion-off" : "", highlight ? "focus" : "", themed ? "" : "silo-style" };}
         async void ApplyOptions(bool save)
         {
             if (save)
             {
                 try {
-                    File.WriteAllLines(OptionsFile, new[] { zoom.ToString(), reduceMotion ? "motion-off" : "", highlight ? "focus" : "", themed ? "" : "silo-style" });
+                    File.WriteAllLines(OptionsFile, OptionRows());
                 }
                 catch (IOException) { Text = AppName+" | Could not save appearance"; }
                 catch (UnauthorizedAccessException) { Text = AppName+" | Could not save appearance"; }

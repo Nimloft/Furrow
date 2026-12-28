@@ -60,6 +60,24 @@
 
 - Furrow checks for updates once a day while open, as well as at startup.
 
+### Fixes
+
+- Starting Furrow again shows the window that is already open, or hidden in the notification area, instead of opening a second copy.
+- A download interrupted after its last byte now finishes. It used to stop with “Silo returned 416” every time. Files that were complete when Furrow closed are kept.
+- A saved title is no longer reported as stopped when Silo misses the final message.
+- Pausing while subtitles are being saved also pauses the queue.
+- Subtitles and skip points are saved after connection problems, however many there were.
+- A new episode is not missed when the queue cannot be saved, and an episode you already have is not downloaded again.
+- Smart Downloads continues with your other shows when one is unavailable or the storage limit is reached.
+- Downloads removed from Silo elsewhere can be removed in Furrow.
+- If a title has no file at your chosen quality or lower, Furrow takes the closest higher one instead of Silo’s first.
+- A downloaded title you have finished starts from the beginning. Offline subtitles move up while the controls are showing.
+- HDR is turned off on a later try if Windows refuses the first time. Night sound works again after a stream that did not allow it.
+- Viewing stats include a title when its first lookup fails.
+- The phone remote keeps working after many page loads and shows a new code when the PC’s address changes.
+- Global shortcuts stay enabled when another app holds a key as Furrow starts.
+- Restoring a backup made with standard appearance settings resets them.
+
 ## 1.1.0 — 21 December 2026
 
 ### Windows and settings

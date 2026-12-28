@@ -46,14 +46,16 @@
     });
   }
   // Choose a file by quality when nobody picked one. Fall back to the next lower
-  // resolution, then to Silo's own order.
+  // resolution, then to the next higher one, then to Silo's own order.
   function prefer(list,quality){
     const rows=(list||[]).filter(Boolean),lines=v=>/4k|uhd/i.test(v.resolution||'')?2160:parseInt(v.resolution,10)||0;
     if(quality==='small')return rows.filter(v=>+v.file_size>0).sort((a,b)=>a.file_size-b.file_size)[0]||rows[0];
     const want=parseInt(quality,10)||0;
     if(!want)return rows[0];
-    const best=Math.max(0,...rows.map(lines).filter(n=>n<=want));
-    return (best&&rows.find(v=>lines(v)===best))||rows[0];
+    const sizes=rows.map(lines).filter(n=>n>0),lower=sizes.filter(n=>n<=want);
+    if(!sizes.length)return rows[0];
+    const best=lower.length?Math.max(...lower):Math.min(...sizes);
+    return rows.find(v=>lines(v)===best);
   }
   // Text subtitles become [start,end,text] cues the offline player can show.
   function cues(text,format){
@@ -104,7 +106,7 @@
   async function run(op,args,signal){
     const owner=scope;
     check(session && owner===args.scope,'Select a signed-in Silo profile first.');
-    async function api(path,body,method,extra){
+    async function api(path,body,method,extra,gone){
       check(scope===owner,'Profile changed.');
       const headers=new Headers(session);
       for(const k of ['Range','If-Range','If-None-Match','If-Modified-Since','Content-Type'])headers.delete(k);
@@ -114,7 +116,7 @@
         headers,method:method||(body?'POST':'GET'),body:body?JSON.stringify(body):undefined,
         signal,mode:'same-origin',redirect:'error',cache:'no-store'
       });
-      check(response.ok,'Silo returned '+response.status+'. Check download permissions or refresh your session.');
+      check(response.ok||gone&&response.status===404,'Silo returned '+response.status+'. Check download permissions or refresh your session.');
       return response;
     }
     const data=async(...a)=>(await api(...a)).json();
@@ -312,7 +314,8 @@
     }
     check(safe(args.id),'Invalid download.');
     const path='downloads/'+encodeURIComponent(args.id);
-    if(op==='remove'){await api(path,null,'DELETE');return {}}
+    // It may have been removed from Silo already, on another device or in the browser.
+    if(op==='remove'){await api(path,null,'DELETE',null,true);return {}}
     if(op==='extras'){
       const result={markers:[],subtitles:[]};
       const detail=await data('watch/'+encodeURIComponent(args.item));

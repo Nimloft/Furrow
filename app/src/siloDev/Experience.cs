@@ -58,7 +58,10 @@ namespace Furrow.SiloDev
                 if(!SameOrigin(server,u) || e.Response.StatusCode!=200)return;
                 if(!u.AbsolutePath.Contains("/api/v2/home/sections/") || !u.AbsolutePath.EndsWith("/items"))return;
                 try {
-                    using(var reader=new StreamReader(await e.Response.GetContentAsync())){
+                    var content=await e.Response.GetContentAsync();
+                    // WebView2 has no body for a page that has already gone.
+                    if(content==null)return;
+                    using(var reader=new StreamReader(content)){
                         var json=await reader.ReadToEndAsync();
                         var rows=await System.Threading.Tasks.Task.Run(()=>HomeRows(json));
                         if(rows==null || IsDisposed || !SameOrigin(server,u) || !SameOrigin(server,new Uri(core.Source)))return;

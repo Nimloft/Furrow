@@ -44,16 +44,17 @@ namespace Furrow.SiloDev {
         string nowItem,nowTitle,nowSeries,nowProfile;
         double nowSeconds,nowDuration;
         bool nowPaused,viewingChanged;
-        DateTime viewedAt,viewingSaved=DateTime.UtcNow;
+        DateTime viewedAt,describeAfter,viewingSaved=DateTime.UtcNow;
 
         void Watching(double seconds,double duration,bool paused){
             var item=duration>0?(localView!=null?localItem:CurrentItem()):null;
             if(item==null){nowDuration=nowSeconds=0;if(nowItem!=null){nowItem=null;nowTitle=null;SaveViewing();UpdateJumpList();}return;}
             var now=DateTime.UtcNow;
             if(item!=nowItem){
-                nowItem=item;nowTitle=nowSeries=nowProfile=null;viewedAt=now;
-                DescribeNow(item);
+                nowItem=item;nowTitle=nowSeries=nowProfile=null;viewedAt=now;describeAfter=DateTime.MinValue;
             }
+            // One lost request must not leave the whole title out of the stats and media controls.
+            if(nowTitle==null && !describing && now>=describeAfter){describeAfter=now.AddSeconds(5);DescribeNow(item);}
             double passed=(now-viewedAt).TotalSeconds;viewedAt=now;
             bool moved=seconds!=nowSeconds;
             nowSeconds=seconds;nowDuration=duration;nowPaused=paused;
@@ -69,7 +70,9 @@ namespace Furrow.SiloDev {
             Viewing.lastDone=seconds>=duration*.95;viewingChanged=true;
             if((now-viewingSaved).TotalSeconds>60)SaveViewing();
         }
+        bool describing;
         async void DescribeNow(string item){
+            describing=true;
             try{
                 if(localView!=null){
                     var d=Records().FirstOrDefault(x=>x.item==item);if(d==null)return;
@@ -88,6 +91,7 @@ namespace Furrow.SiloDev {
                 }
                 if(!string.IsNullOrEmpty(nowProfile))Viewing.profile=nowProfile;
             }catch(Exception e){if(!IsDisposed)Log("Now playing: "+e.Message);}
+            finally{describing=false;}
         }
         void SaveViewing(){
             viewingSaved=DateTime.UtcNow;
@@ -100,12 +104,13 @@ namespace Furrow.SiloDev {
             int minutes=(int)Math.Round(seconds/60);
             return minutes<60?minutes+" min":minutes/60+" h "+minutes%60+" min";
         }
+        static string Count(int number,string one){return number+" "+one+(number==1?"":"s");}
         internal static string ViewingSummary(IEnumerable<ViewedDay> rows,string prefix){
             var list=rows.Where(x=>x.day.StartsWith(prefix,StringComparison.Ordinal)).ToList();
             if(list.Count==0)return "Nothing watched in this period.";
             var text=new StringBuilder();
-            text.AppendLine(Spent(list.Sum(x=>x.seconds))+" watched on "+list.Select(x=>x.day).Distinct().Count()+" days");
-            text.AppendLine(list.Where(x=>x.series==null).Select(x=>x.item).Distinct().Count()+" films   ·   "+list.Where(x=>x.series!=null).Select(x=>x.item).Distinct().Count()+" episodes");
+            text.AppendLine(Spent(list.Sum(x=>x.seconds))+" watched on "+Count(list.Select(x=>x.day).Distinct().Count(),"day"));
+            text.AppendLine(Count(list.Where(x=>x.series==null).Select(x=>x.item).Distinct().Count(),"film")+"   ·   "+Count(list.Where(x=>x.series!=null).Select(x=>x.item).Distinct().Count(),"episode"));
             var busiest=list.GroupBy(x=>x.day).OrderByDescending(g=>g.Sum(x=>x.seconds)).First();
             text.AppendLine("Most in a day: "+Spent(busiest.Sum(x=>x.seconds))+" on "+DateTime.ParseExact(busiest.Key,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture).ToString("d MMMM"));
             Action<string,IEnumerable<IGrouping<string,ViewedDay>>> top=(name,groups)=>{
@@ -197,8 +202,9 @@ namespace Furrow.SiloDev {
             }
         }
         void RequestOpen(string command){
-            if(!OpenCommands.Contains(command))return;
-            openCommand=command;openUntil=DateTime.UtcNow.AddSeconds(60);
+            // "show" comes from starting Furrow again while it is open or in the tray.
+            if(command!="show" && !OpenCommands.Contains(command))return;
+            if(command!="show"){openCommand=command;openUntil=DateTime.UtcNow.AddSeconds(60);}
             if(trayHidden)ReturnFromTray();
             if(WindowState==FormWindowState.Minimized)WindowState=trayState;
             Activate();
@@ -233,6 +239,13 @@ namespace Furrow.SiloDev {
 
         // Night sound for streams. The page decides whether it may process the audio.
         string nightNoticed;
+        // Each title can use another kind of stream. Forget what the last one allowed.
+        void ForgetNight(){
+            nightBlocked=false;
+            if(nightNoticed!=null && Text==AppName+NightNotice)Text=AppName;
+            nightNoticed=null;
+        }
+        const string NightNotice=" | Night sound is unavailable for this stream";
         bool nightApplied,nightBlocked;
         async Task ApplyNight(){
             bool on=desktopPrefs.night && !nightBlocked;
@@ -244,7 +257,7 @@ namespace Furrow.SiloDev {
                 nightBlocked=true;nightApplied=false;Log("Night sound stopped for a protected stream.");web.Reload();
             }
             if((result=="lost" || result=="unavailable") && nightNoticed!=watchPage){
-                nightNoticed=watchPage;Text=AppName+" | Night sound is unavailable for this stream";
+                nightNoticed=watchPage;Text=AppName+NightNotice;
             }
         }
     }

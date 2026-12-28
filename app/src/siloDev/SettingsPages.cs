@@ -174,7 +174,7 @@ namespace Furrow.SiloDev {
                             Array.IndexOf(rates,prefs.limitKiB),i=>prefs.limitKiB=rates[i]);
                         toggle("Keep the PC awake during downloads",!prefs.allowSleep,v=>prefs.allowSleep=!v);
                         options("Season and Smart quality",QualityNames,prefs.quality,i=>prefs.quality=i);
-                        note("Used for whole seasons and Smart Downloads. If a title has no file at that quality, Furrow takes the next lower one.");
+                        note("Used for whole seasons and Smart Downloads. If a title has no file at that quality, Furrow takes the next lower one, or the closest higher one.");
                         note("Saved in "+DownloadRoot);
                         command("Change download folder",()=>launch(ChooseDownloadFolder));
                         if(prefs.downloadFolder!=null)command("Move back to the default folder",()=>launch(()=>RelocateDownloads(DefaultRoot)));
@@ -187,6 +187,7 @@ namespace Furrow.SiloDev {
                         toggle("Enable global playback shortcuts",prefs.globalKeys,v=>{
                             prefs.globalKeys=v;
                             if(!ApplyMediaKeys()){
+                                prefs.globalKeys=false;
                                 DesktopPrompt(dialog,"A shortcut is in use by another app. Global shortcuts are off.");
                                 dialog.BeginInvoke(new Action(()=>select(page)));
                             }

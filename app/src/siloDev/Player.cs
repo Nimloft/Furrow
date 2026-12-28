@@ -49,6 +49,7 @@ namespace Furrow.SiloDev
                         }
                     }
                 }
+                if(previous!=null && previous!=(watchPage==null?null:CurrentItem()))ForgetNight();
                 if(!wasWatching && watchPage!=null)BeginCinema();
                 if(wasWatching && watchPage==null)EndCinema();
                 if(homeServer!=null && watchPage==null && SameOrigin(server,new Uri(core.Source)))ReturnHome(core.Source);

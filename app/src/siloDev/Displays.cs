@@ -96,11 +96,12 @@ namespace Furrow.SiloDev {
         void ClearHdrMarker(){try{File.Delete(HdrMarker);}catch(IOException){}catch(UnauthorizedAccessException){}}
         void RestoreHdr(){
             var d=hdrDisplay;if(d==null)return;
-            hdrDisplay=null;
             // The display can have moved to another port or been switched off meanwhile.
             var now=displays().FirstOrDefault(x=>x.path==d.path);
-            if(now!=null && now.hdrOn && !setHdr(now,false)){Log("Windows did not turn off HDR.");return;}
-            ClearHdrMarker();Log("HDR turned off after playback.");
+            if(now!=null && now.hdrOn && !setHdr(now,false)){
+                Log("Windows did not turn off HDR. Trying again soon.");hdrIdle=DateTime.UtcNow.AddSeconds(30);return;
+            }
+            hdrDisplay=null;ClearHdrMarker();Log("HDR turned off after playback.");
         }
         void RecoverHdr(){
             try{

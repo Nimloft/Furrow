@@ -76,7 +76,7 @@ namespace Furrow.SiloDev {
             for(int i=0;i<mediaCommands.Length;i++){
                 if(RegisterHotKey(Handle,710+i,0x4006,(uint)Keys.F7+(uint)i))continue;
                 for(int j=0;j<i;j++)UnregisterHotKey(Handle,710+j);
-                desktopPrefs.globalKeys=false;
+                // Another program may only hold a key for now. Leave the saved setting to the caller.
                 return false;
             }
             keysRegistered=true;return true;

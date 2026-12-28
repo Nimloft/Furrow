@@ -34,10 +34,10 @@ namespace Furrow.SiloDev
                     if (request == null) continue;
                     string line;
                     int contentLength=0;
-                    bool range=false;
+                    long rangeStart=-1;
                     var identity=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     while (!string.IsNullOrEmpty(line=await reader.ReadLineAsync()))
-                        if(line.Equals("Range: bytes=16-",StringComparison.OrdinalIgnoreCase))range=true;
+                        if(line.StartsWith("Range: bytes=",StringComparison.OrdinalIgnoreCase))rangeStart=long.Parse(line.Substring(13).TrimEnd('-'));
                         else if(line.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase))contentLength=int.Parse(line.Split(':')[1]);
                         else if(line.StartsWith("X-Silo-",StringComparison.OrdinalIgnoreCase))identity.Add(line);
                     if(contentLength<0 || contentLength>1024*1024)throw new InvalidDataException("Unexpected fixture request length");
@@ -82,7 +82,7 @@ namespace Furrow.SiloDev
                         await stream.WriteAsync(response,0,response.Length);continue;
                     }
                     if(request.Contains("/api/v2/catalog/items/movie-preview") || request.Contains("/api/v2/catalog/items/series-preview") || request.Contains("/api/v2/catalog?source=query") || request.Contains("/api/v2/downloads") || request.Contains("/api/v2/capabilities/downloads") || request.Contains("/api/v2/watch/") || request.Contains("/api/v2/catalog/series/") || request.Contains("/api/v2/sync/progress")){
-                        var id=new {id="receipt",content_id="movie:sample",media_file_id="42",file_size=2184949198L,device_id="fixture",status=completed?"completed":"ready",revision=1,quality="original"};
+                        var id=new {id="receipt",content_id="movie:sample",media_file_id=new string(body).Contains("\"media_file_id\":\"43\"")?"43":"42",file_size=2184949198L,device_id="fixture",status=completed?"completed":"ready",revision=1,quality="original"};
                         object dataBody=new {};
                         bool file=request.Contains("/file ") && request.Contains("/api/v2/downloads/");
                         if(file)fileStarts+=quick?identity.Contains("X-Silo-Device-Id: fixture")?"B":"?":"A";
@@ -124,9 +124,13 @@ namespace Furrow.SiloDev
                         byte[] content=file?TestVideo():subtitle?Encoding.UTF8.GetBytes("1\r\n00:00:00,500 --> 00:00:50,000\r\n<b>Saved</b> line </script>\r\n"):
                             Encoding.UTF8.GetBytes(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(dataBody));
                         var responseCode="200 OK";
-                        if(file && range){
-                            responseCode="206 Partial Content\r\nContent-Range: bytes 16-"+(content.Length-1)+"/"+content.Length;
-                            content=content.Skip(16).ToArray();
+                        if(request.StartsWith("DELETE ") && request.Contains("/downloads/gone "))responseCode="404 Not Found";
+                        if(file && rangeStart>=content.Length){
+                            responseCode="416 Range Not Satisfiable\r\nContent-Range: bytes */"+content.Length;
+                            content=new byte[0];
+                        }else if(file && rangeStart>=0){
+                            responseCode="206 Partial Content\r\nContent-Range: bytes "+rangeStart+"-"+(content.Length-1)+"/"+content.Length;
+                            content=content.Skip((int)rangeStart).ToArray();
                         }
                         var header=Encoding.ASCII.GetBytes("HTTP/1.1 "+responseCode+"\r\nContent-Type: "+(file?"video/mp4":"application/json")+"\r\nContent-Length: "+content.Length+"\r\nConnection: close\r\n\r\n");
                         await stream.WriteAsync(header,0,header.Length);await stream.WriteAsync(content,0,content.Length);
@@ -158,6 +162,14 @@ namespace Furrow.SiloDev
                     // Pausing cancels the browser request while the fixture may still be writing.
                     if(!(ex.InnerException is SocketException))throw;
                 }
+            }
+
+            static string ReadLamp(TcpClient client){
+                client.ReceiveTimeout=4000;
+                var stream=client.GetStream();var text="";var buffer=new byte[4096];
+                while(!text.EndsWith("}")){int n=stream.Read(buffer,0,buffer.Length);if(n<=0)break;text+=Encoding.ASCII.GetString(buffer,0,n);if(text.Contains("Expect: 100-continue"))stream.Write(Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n"),0,25);}
+                var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                stream.Write(reply,0,reply.Length);return text;
             }
 
             static async Task Until(Func<bool> ready, string description)
@@ -729,10 +741,12 @@ namespace Furrow.SiloDev
                                 const img=box.querySelector('.fr-backdrop-art');
                                 window.firstArt=img?img.naturalWidth+(img.classList.contains('fr-ready')?' ready':' fading'):'none';o.disconnect();
                               }).observe(box,{childList:true});
-                              document.querySelector('#large-art').focus();
+                              // Pointing works whichever window Windows has in front. Focus events do not.
+                              document.querySelector('#large-art').dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
                             }");
                             await WaitFor(core,"window.firstArt!==null");
                             var first=await core.ExecuteScriptAsync("window.firstArt");
+                            if(first=="null")first+=await core.ExecuteScriptAsync("' focus '+document.hasFocus()+' active '+document.activeElement.id+' selected '+document.querySelector('[data-fr-selected]')?.outerHTML.slice(0,90)");
                             Check(first=="\"3840 ready\"","large "+kind+" artwork is loaded before its card is selected "+first);
                             await WaitFor(core,"(()=>{const x=document.querySelectorAll('.fr-marquee .fr-backdrop-art');return x.length===1&&x[0].naturalWidth===3840&&x[0].classList.contains('fr-ready')&&!x[0].classList.contains('fr-small')})()");
                             var art=await core.ExecuteScriptAsync("(()=>{const t=document.querySelector('.fr-marquee').textContent;return !t.includes('Secret')&&!t.includes('Large detail')&&(t.includes('Row summary')||t.includes('Large show'))||t})()");
@@ -1027,6 +1041,7 @@ namespace Furrow.SiloDev
                           c.width=128;c.height=72;
                           const stream=c.captureStream(10),rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'});
                           rec.ondataavailable=e=>{
+                            if(!e.data.size)return;
                             const reader=new FileReader();
                             reader.onload=()=>window.testWebM=reader.result.split(',')[1];
                             reader.readAsDataURL(e.data);
@@ -1119,9 +1134,16 @@ namespace Furrow.SiloDev
                         Shelf(form,"Return to setup");
                         Check(form.downloadPanel==null && form.setup.Visible,"return to setup");
                         Check(!browserFailed,"WebView2 process health");
+                        // The process ends right after the window closes, so nothing may be left to send.
+                        var lampListener=new TcpListener(IPAddress.Loopback,0);lampListener.Start();
+                        string lampRequest="";
+                        var lampAnswer=Task.Run(()=>{try{using(var client=lampListener.AcceptTcpClient())lampRequest=ReadLamp(client);}catch(SocketException){}});
+                        form.lightAddress="http://"+lampListener.LocalEndpoint+"/json/state";form.restoreLight="{\"on\":true,\"bri\":172}";
                         form.StartSleep(TimeSpan.Zero,true);
                         form.SleepTick(null,EventArgs.Empty);
+                        var restored=lampRequest;lampListener.Stop();
                         Check(form.IsDisposed,"sleep closes Furrow");
+                        Check(restored.Contains("172"),"the lamp is restored before Furrow ends: "+restored.Length);
                         Console.WriteLine("PASS end-to-end complete");
                         result = 0;
                     }

@@ -230,7 +230,17 @@ namespace Furrow.SiloDev
             travelResults.Remove(d.id);
             transfer=d;
             var path=MediaFile(d);
+            // Furrow can close, or be paused, after the last byte but before the record is saved.
+            if(!File.Exists(path+".part") && File.Exists(path) && d.size>0 && new FileInfo(path).Length==d.size)File.Move(path,path+".part");
             long start=File.Exists(path+".part")?new FileInfo(path+".part").Length:0;
+            if(d.size>0 && start==d.size){
+                var row=(await Request("list",new {})).rows.FirstOrDefault(x=>x.id==d.id && x.file==d.file);
+                if(row==null)throw new Exception("Download no longer available.");
+                d.revision=row.revision;
+                await FinishTransfer(d,path);return;
+            }
+            // Nothing can follow a file that is already too long. Start it again.
+            if(d.size>0 && start>d.size)start=0;
             receivedBytes=start;Notice("Preparing  ·  "+d.title);
             RenderLibrary();
             int ticket;
@@ -281,10 +291,16 @@ namespace Furrow.SiloDev
                 Log("Download finished: "+(moved/1048576)+" MB in "+clock.Elapsed.TotalSeconds.ToString("0.0")+" s ("+
                     (clock.Elapsed.TotalSeconds>0?(moved/1048576.0/clock.Elapsed.TotalSeconds).ToString("0.0"):"-")+" MB/s)"+(start>0?", resumed":""));
             }
+            await FinishTransfer(d,path);
+        }
+        async Task FinishTransfer(Download d,string path){
             d.size=new FileInfo(path+".part").Length;
+            File.Delete(path);
             File.Move(path+".part",path);
             d.ready=true;SaveRecord(d);
-            await Request("complete",new {d.id,d.revision});
+            // The title is saved now. If Silo misses this message, the next refresh sends it again.
+            try{await Request("complete",new {d.id,d.revision});}
+            catch(Exception e){if(IsDisposed)throw;Log("Silo was not told about a finished download: "+e.Message);}
             Notice("Available offline  ·  "+d.title);
             Alert("Download complete. Open Downloads to play it.");
         }
@@ -435,29 +451,41 @@ namespace Furrow.SiloDev
             smartRunning=true;
             try{
                 RenderLibrary();
+                bool full=false;string missed=null;
                 foreach(var show in config.shows){
                     if(pausedTransfer)return;
                     Notice("Checking  ·  "+show.title);
-                    var plan=await Request("smart",new {show.item,quality=Quality});
-                    if(plan.series!=show.series)continue;
-                    foreach(var d in Records().Where(x=>x.smart==show.series && x.updated==null && plan.watched.Contains(x.item) &&
-                        !(localView!=null && localItem==x.item)).ToList()){
-                        if(pausedTransfer || ownerKey!=await CurrentScope())return;
-                        await DeleteDownload(d);
-                    }
-                    for(int i=0;i<plan.episodes.Length;i++){
-                        if(pausedTransfer)return;
-                        var item=plan.episodes[i];
-                        var saved=Records().FirstOrDefault(x=>x.item==item);
-                        if(saved!=null && (saved.smart!=show.series || saved.ready || saved.status=="unavailable"))continue;
-                        if(plan.sizes[i]>SmartFree(saved==null?null:saved.id)){
-                            Notice("Smart Downloads storage limit reached. Increase the limit or remove a download.");return;
-                        }
-                        await QueueMovie(item,show.series,null,Quality);
-                    }
+                    Exception problem=null;
+                    try{if(!await RefreshShow(show))full=true;}
+                    catch(Exception e){problem=e;}
+                    if(problem==null)continue;
+                    // One show that Silo cannot open does not hold up the others.
+                    if(pausedTransfer || IsDisposed || ownerKey!=await SafeScope())System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(problem).Throw();
+                    missed=show.title;Log("Smart Downloads will retry a show: "+problem.Message);
                 }
-                Notice("Smart Downloads up to date.");
+                if(pausedTransfer)return;
+                Notice(full?"Smart Downloads storage limit reached. Increase the limit or remove a download.":
+                    missed!=null?"Could not update "+missed+". Furrow will try again.":"Smart Downloads up to date.");
             }finally{smartRunning=false;}
+        }
+        // Returns false when the storage limit left no room for an episode.
+        async Task<bool> RefreshShow(Follow show){
+            var plan=await Request("smart",new {show.item,quality=Quality});
+            if(plan.series!=show.series)return true;
+            foreach(var d in Records().Where(x=>x.smart==show.series && x.updated==null && plan.watched.Contains(x.item) &&
+                !(localView!=null && localItem==x.item)).ToList()){
+                if(pausedTransfer || ownerKey!=await CurrentScope())return true;
+                await DeleteDownload(d);
+            }
+            for(int i=0;i<plan.episodes.Length;i++){
+                if(pausedTransfer)return true;
+                var item=plan.episodes[i];
+                var saved=Records().FirstOrDefault(x=>x.item==item);
+                if(saved!=null && (saved.smart!=show.series || saved.ready || saved.status=="unavailable"))continue;
+                if(plan.sizes[i]>SmartFree(saved==null?null:saved.id))return false;
+                await QueueMovie(item,show.series,null,Quality);
+            }
+            return true;
         }
         async Task FollowShow(string item){
             var plan=await Request("smart",new {item});

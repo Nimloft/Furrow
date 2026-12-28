@@ -279,7 +279,7 @@ namespace Furrow.SiloDev
                 Check(f.Visible && !f.trayIcon.Visible,"restore window from tray");
                 p.globalKeys=true;
                 bool registeredKeys=f.ApplyMediaKeys();
-                Check(registeredKeys==f.keysRegistered && registeredKeys==p.globalKeys,"global shortcuts register together or report a conflict");
+                Check(registeredKeys==f.keysRegistered && p.globalKeys,"global shortcuts register together or report a conflict");
                 Console.WriteLine("Global keys available: "+registeredKeys);
                 f.ReleaseMediaKeys();p.globalKeys=false;
                 Check(!f.keysRegistered,"release global shortcuts");
@@ -640,7 +640,7 @@ namespace Furrow.SiloDev
                 Func<string,string,string,string,double,ViewedDay> row=(day,item,title,series,seconds)=>new ViewedDay{day=day,item=item,title=title,series=series,seconds=seconds};
                 var rows=new[]{row("2026-12-01","movie:1","Film",null,3600),row("2026-12-02","episode:1","A","Show",5400),row("2026-12-02","episode:2","B","Show",1800),row("2025-01-01","movie:2","Old",null,60)};
                 var year=ViewingSummary(rows,"2026");
-                Check(year.StartsWith("3 h 0 min watched on 2 days") && year.Contains("1 films   ·   2 episodes") && year.Contains("Show   ·   2 h 0 min") && !year.Contains("Old") &&
+                Check(year.StartsWith("3 h 0 min watched on 2 days") && year.Contains("1 film   ·   2 episodes") && year.Contains("Show   ·   2 h 0 min") && !year.Contains("Old") &&
                     ViewingSummary(rows,"2024").StartsWith("Nothing"),"viewing summary");
                 InspectDialog(f,"Furrow   /   Viewing stats","ViewingStats",f.ShowViewing);
                 Check(f.UpdateJumpList(),"taskbar shortcuts");
@@ -675,6 +675,175 @@ namespace Furrow.SiloDev
                 Check(await Task.Run(()=>HandOver(f.PipeName,"downloads")),"hand a taskbar shortcut to the open window");
                 await Until(()=>f.downloadPanel!=null && f.openCommand==null && !f.working && f.shelf!="","the Downloads shortcut opens Downloads");
                 f.RenderLibrary();
+            }
+            // Interruptions, failures and leftovers found by reading the whole app.
+            static async Task Idle(Furrow f){
+                for(int i=0;i<300 && (f.working || f.checkingEpisodes);i++)await Task.Delay(50);
+                if(f.working || f.checkingEpisodes)throw new Exception("Still busy");
+            }
+            static async Task ReviewTests(Furrow f){
+                var core=f.web.CoreWebView2;var p=f.desktopPrefs;int start=p.startHour,end=p.endHour;
+                Action wait=()=>{p.startHour=(DateTime.Now.Hour+3)%24;p.endHour=(p.startHour+1)%24;};
+                Func<string,Task> save=async item=>{f.Work(()=>f.QueueMovie(item));await Idle(f);};
+                Func<Task> clear=async ()=>{f.EditQueue(q=>{q.files.Clear();q.paused=false;});await Idle(f);foreach(var x in f.Records().ToArray())await f.DeleteDownload(x);f.transfer=null;};
+                wait();
+                try{
+                    await save("episode:3");
+                    var d=f.Records().Single();var path=f.MediaFile(d);var original=File.ReadAllBytes(path);
+                    Action<bool> unfinished=part=>{
+                        File.Delete(path+".part");File.WriteAllBytes(part?path+".part":path,original);if(part)File.Delete(path);
+                        d=f.Records().Single();d.ready=false;d.size=original.Length;d.validator="\"fixture\"";f.SaveRecord(d);f.RenderLibrary();fileStarts="";
+                    };
+                    Func<bool> whole=()=>f.Records().Single().ready && File.Exists(path) && !File.Exists(path+".part") && File.ReadAllBytes(path).SequenceEqual(original);
+                    unfinished(true);Shelf(f,"Resume download");await Idle(f);
+                    Check(whole(),"a download stopped after its last byte can finish: "+f.transferStatus.Text);
+                    unfinished(true);File.WriteAllBytes(path+".part",original.Concat(new byte[16]).ToArray());
+                    f.RenderLibrary();Shelf(f,"Resume download");await Idle(f);
+                    Check(whole(),"a partial file that is too long starts again: "+f.transferStatus.Text);
+                    unfinished(false);Shelf(f,"Resume download");await Idle(f);
+                    Check(whole() && fileStarts=="","a finished file is kept when Furrow closed before saving its record: "+f.transferStatus.Text+" downloads "+fileStarts);
+
+                    File.Delete(path+".part");File.WriteAllBytes(path,original);await clear();
+                    p.alerts=true;f.ConfigureTray();f.lastAlert=null;
+                    await core.ExecuteScriptAsync("window.savedStart=frOffline.start;frOffline.start=(op,args)=>op==='complete'?null:savedStart.call(frOffline,op,args)");
+                    await save("episode:3");
+                    await core.ExecuteScriptAsync("frOffline.start=savedStart");
+                    Check(f.Records().Single().ready && f.lastAlert!=null && f.lastAlert.StartsWith("Download complete"),"a saved title is not reported as stopped when Silo misses the last message: "+f.lastAlert);
+                    p.alerts=false;f.ConfigureTray();await clear();
+
+                    f.EditQueue(q=>{q.files.Add(new PendingFile{item="episode:3",title="Three"});q.files.Add(new PendingFile{item="episode:4",title="Four"});});
+                    await core.ExecuteScriptAsync(@"window.savedAsk=frOffline.ask;window.savedAnswer=frOffline.answer;window.extrasAsked=window.letGo=false;
+                        frOffline.ask=(op,args)=>{if(op==='extras')window.extrasAsked=true;return savedAsk.call(frOffline,op,args)};
+                        frOffline.answer=t=>extrasAsked&&!letGo?false:savedAnswer.call(frOffline,t)");
+                    p.startHour=p.endHour=0;f.RunDueQueue();
+                    await WaitFor(core,"window.extrasAsked",15000);
+                    f.PauseDownload();await core.ExecuteScriptAsync("window.letGo=true");await Idle(f);
+                    var plan=f.ReadQueue();
+                    Check(plan.paused && plan.files.Count==1,"pausing while subtitles are saved also pauses the queue");
+                    wait();await core.ExecuteScriptAsync("frOffline.ask=savedAsk;frOffline.answer=savedAnswer");
+                    await clear();
+
+                    await save("episode:3");d=f.Records().Single();d.extras=0;f.SaveRecord(d);
+                    const string network="Network.emulateNetworkConditions";
+                    await core.CallDevToolsProtocolMethodAsync("Network.enable","{}");
+                    await core.CallDevToolsProtocolMethodAsync(network,"{\"offline\":true,\"latency\":0,\"downloadThroughput\":-1,\"uploadThroughput\":-1}");
+                    for(int i=0;i<3;i++)await f.SaveMissingExtras();
+                    await core.CallDevToolsProtocolMethodAsync(network,"{\"offline\":false,\"latency\":0,\"downloadThroughput\":-1,\"uploadThroughput\":-1}");
+                    await core.CallDevToolsProtocolMethodAsync("Network.disable","{}");
+                    await f.SaveMissingExtras();
+                    Check(f.Records().Single().extras==ExtrasDone,"subtitles are saved after the connection returns "+f.Records().Single().extras);
+
+                    // Episode alerts.
+                    var folder=f.shelf;
+                    Action<string> follow=missing=>{
+                        File.Delete(AlertsPath(folder));
+                        f.EditAlerts(folder,list=>list.Add(new ShowAlert{series="series:sample",title="Demo series",item="episode:1",download=true,
+                            known=new[]{"episode:1","episode:2","episode:3","episode:4"}.Where(x=>x!=missing).ToList()}));
+                    };
+                    Func<Task> check=async ()=>{f.episodeCheck=DateTime.MinValue;f.CheckEpisodes();await Idle(f);};
+                    p.alerts=true;f.ConfigureTray();
+                    follow("episode:4");f.EditQueue(q=>q.files.Clear());
+                    using(new FileStream(f.QueuePath,FileMode.Open,FileAccess.Read,FileShare.None))await check();
+                    await check();
+                    Check(f.ReadQueue().files.Any(x=>x.item=="episode:4"),"a new episode is not forgotten when the queue is busy");
+                    f.EditQueue(q=>q.files.Clear());follow("episode:3");f.lastAlert=null;await check();
+                    Check(!f.ReadQueue().files.Any() && f.lastAlert!=null && !f.lastAlert.Contains("Added"),"a saved episode is not queued again: "+f.lastAlert);
+                    File.Delete(AlertsPath(folder));f.alertItem=null;p.alerts=false;f.ConfigureTray();
+
+                    d=f.Records().Single();d.duration=100;d.seconds=96;
+                    Check(f.LocalSource(d).Contains("\",0,{"),"a watched title starts from the beginning");
+                    await clear();
+
+                    var smart=f.ReadSmart();
+                    smart.shows=new List<Follow>{new Follow{item="episode:bad",series="series:bad",title="Broken show"},new Follow{item="episode:1",series="series:sample",title="Demo series"}};
+                    smart.paused=false;f.WriteSmart(smart);
+                    await core.ExecuteScriptAsync("frOffline.start=(op,args)=>args.item==='episode:bad'?null:savedStart.call(frOffline,op,args)");
+                    f.Work(f.RefreshDownloads);await Idle(f);
+                    await core.ExecuteScriptAsync("frOffline.start=savedStart");
+                    Check(f.Records().Count(x=>x.ready && x.smart=="series:sample")==3,"one unavailable show does not stop the other followed shows: "+f.transferStatus.Text);
+                    smart.shows.Clear();f.WriteSmart(smart);await clear();
+
+                    smartFixture=false;
+                    var lower=f.json.Deserialize<Download>(await f.Receive(await f.BeginRequest("add",new {item="movie:sample",quality="720"})));
+                    Check(lower.file=="43","720p picks 1080p rather than 4K when there is no 720p: "+lower.version);
+                    smartFixture=true;
+                    string problem=null;
+                    try{await f.Request("remove",new {id="gone"});}catch(Exception e){problem=e.Message;}
+                    Check(problem==null,"a download already removed from Silo can be removed here: "+problem);
+
+                    // Backup.
+                    var options=File.Exists(f.OptionsFile)?File.ReadAllLines(f.OptionsFile):null;int zoom=f.zoom;
+                    File.Delete(f.OptionsFile);f.zoom=100;f.reduceMotion=false;
+                    var text=await f.CreateBackup();
+                    f.zoom=150;f.reduceMotion=true;f.ApplyOptions(true);
+                    await f.RestoreBackup(text);
+                    Check(f.zoom==100 && !f.reduceMotion,"restoring a backup made with standard appearance brings it back: zoom "+f.zoom);
+                    var backup=f.json.Deserialize<BackupFile>(text);backup.moments="{\"furrow\":\"moments\",\"version\":1,\"moments\":[]}";
+                    var told=await f.RestoreBackup(f.json.Serialize(backup));
+                    Check(!told.Contains("were added"),"a backup without new moments does not claim to add some: "+told);
+                    p=f.desktopPrefs;wait();
+                    if(options==null)File.Delete(f.OptionsFile);else File.WriteAllLines(f.OptionsFile,options);
+                    f.zoom=zoom;f.reduceMotion=false;if(options!=null)f.ReadOptions();f.ApplyOptions(false);
+
+                    f.StartRemote(System.Net.IPAddress.Loopback);
+                    var r=f.remote;string last=null;
+                    for(int i=1;i<=201;i++){
+                        last=RemoteCommand(r,Signed(r,i.ToString("x16"),1,"state"));
+                        // The phone page asks for the session again after a refusal.
+                        if(last==null)last=RemoteCommand(r,Signed(r,i.ToString("x16"),2,"state"));
+                    }
+                    f.StopRemote();
+                    Check(last=="state","the phone remote still answers after 200 page loads");
+
+                    var one=ViewingSummary(new[]{new ViewedDay{day="2026-12-01",item="movie:1",title="Film",seconds=3600}},"2026");
+                    Check(RemoteMoved("192.168.1.20:5000",new[]{System.Net.IPAddress.Parse("192.168.1.31")}) && !RemoteMoved("192.168.1.31:5000",new[]{System.Net.IPAddress.Parse("192.168.1.31")}),"a remote code for an old PC address is replaced");
+                    Check(one.Contains("on 1 day\r") && one.Contains("1 film ") && !one.Contains("1 films"),"one day and one film read correctly");
+
+                    using(var other=new Form()){
+                        bool taken=RegisterHotKey(other.Handle,1,0x4006,(uint)Keys.F7);
+                        p.globalKeys=true;bool ok=f.ApplyMediaKeys();
+                        Check(!ok && p.globalKeys,"a shortcut conflict at startup keeps the setting on");
+                        f.ReleaseMediaKeys();p.globalKeys=false;if(taken)UnregisterHotKey(other.Handle,1);
+                    }
+
+                    var real=f.displays;var change=f.setHdr;
+                    var fake=new Display{device=Screen.FromControl(f).DeviceName,name="TV",path="tv",hdr=true};bool stuck=true;
+                    f.displays=()=>new List<Display>{fake};f.setHdr=(x,on)=>{if(!on && stuck)return false;x.hdrOn=on;return true;};p.autoHdr=true;
+                    try{
+                        f.EnableHdr();f.RestoreHdr();stuck=false;f.hdrIdle=DateTime.MinValue;f.HdrTick();
+                        Check(!fake.hdrOn && !File.Exists(f.HdrMarker),"HDR is turned off on a later try when Windows refuses the first");
+                    }finally{f.hdrDisplay=null;f.ClearHdrMarker();f.displays=real;f.setHdr=change;p.autoHdr=false;}
+
+                    // Playback state on the streaming page.
+                    f.CloseDownloads();f.barTimer.Stop();
+                    await core.ExecuteScriptAsync("window.savedNight=window.frNight;window.frNight=()=>'unavailable';history.pushState({},null,'/watch/episode:1')");
+                    await Until(()=>f.watchPage!=null,"open the streaming player");
+                    p.night=true;await f.ApplyNight();
+                    Check(f.Text.Contains("Night sound"),"the title bar explains missing night sound");
+                    f.nightBlocked=true;
+                    await core.ExecuteScriptAsync("history.pushState({},null,'/watch/episode:2')");
+                    await Until(()=>f.CurrentItem()=="episode:2","play the next title");await Task.Delay(100);
+                    Check(!f.nightBlocked,"night sound is tried again for the next title");
+                    await core.ExecuteScriptAsync("window.frNight=savedNight;window.missed=0;frOffline.ask=(op,args)=>op==='now'&&!missed++?null:savedAsk.call(frOffline,op,args)");
+                    p.night=false;f.nightBlocked=false;f.nowItem=null;
+                    for(int i=1;i<70 && f.nowTitle==null;i++){f.Watching(i,1200,false);await Task.Delay(100);}
+                    Check(f.nowTitle!=null,"viewing stats recover when the first title lookup fails");
+                    await core.ExecuteScriptAsync("frOffline.ask=savedAsk;history.pushState({},null,'/item/episode:1')");
+                    await Until(()=>f.watchPage==null,"leave the streaming player");await Task.Delay(100);
+                    Check(f.Text==AppName,"the title bar is cleared after playback: "+f.Text);
+                    f.Text=AppName;f.Watching(0,0,false);f.barTimer.Start();
+
+                    p.tray=true;f.ConfigureTray();f.MinimiseToTray();
+                    Check(f.trayHidden && !f.Visible,"hide in the tray");
+                    await Task.Run(()=>HandOver(f.PipeName,"show"));await Task.Delay(500);
+                    Check(!f.trayHidden && f.Visible,"starting Furrow again shows the window that is already open");
+                    if(f.trayHidden)f.ReturnFromTray();
+                    p.tray=false;f.ConfigureTray();
+                    f.ShowDownloads();
+                    await Until(()=>f.downloadPanel!=null && !f.working && f.shelf!="" && f.ownerKey!="","Downloads after the review checks");
+                }finally{
+                    p=f.desktopPrefs;p.startHour=start;p.endHour=end;p.alerts=p.night=p.tray=false;f.SaveDesktopPreferences();f.ConfigureTray();
+                }
             }
             static async Task PlayerExtras(Furrow f,Download d){
                 var core=f.localView.CoreWebView2;d=f.ReadRecord(f.RecordFile(d));
@@ -770,6 +939,7 @@ namespace Furrow.SiloDev
                 await QueueTests(f);
                 await AlertTests(f);
                 await WindowsTests(f);
+                await ReviewTests(f);
                 // One failure must not end the season, even outside the scheduled hours.
                 f.desktopPrefs.startHour=(DateTime.Now.Hour+3)%24;f.desktopPrefs.endHour=(f.desktopPrefs.startHour+1)%24;
                 await core.ExecuteScriptAsync(@"window.savedStart=frOffline.start;window.failedAdd=false;

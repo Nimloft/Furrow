@@ -9,7 +9,7 @@ using System.Windows.Forms;
 namespace Furrow.SiloDev
 {
     // A small rotating log under the profile, crash handlers, Shift+F2 → Integration
-    // health and Shift+F2 → Troubleshooting → Copy diagnostics. Signed URLs and tokens are redacted
+    // health and Shift+F2 → Troubleshooting → Copy test report. Signed URLs and tokens are redacted
     // before anything is written.
     internal sealed partial class Furrow
     {
@@ -57,7 +57,7 @@ namespace Furrow.SiloDev
             Application.ThreadException+=(s,e)=>{
                 Log("Unhandled UI error: "+e.Exception);
                 MessageBox.Show("Furrow hit an unexpected error and saved the details to its log.\n\n"+
-                    "If it keeps happening, open Shift+F2 → Troubleshooting → Copy diagnostics and paste the result into an issue.\n\n"+Redact(e.Exception.Message),
+                    "If it keeps happening, open Shift+F2 → Troubleshooting → Copy test report and paste the result into an issue.\n\n"+Redact(e.Exception.Message),
                     AppName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
             };
             AppDomain.CurrentDomain.UnhandledException+=(s,e)=>Log("Fatal error"+(e.IsTerminating?" (closing)":"")+": "+e.ExceptionObject);
@@ -82,7 +82,7 @@ namespace Furrow.SiloDev
         }
 
         // Log each required hook the current page should provide but does not,
-        // once per run, so Copy diagnostics shows a Silo change without F2.
+        // once per run, so the test report shows a Silo change without F2.
         readonly HashSet<string> reportedHooks=new HashSet<string>();
         async void LogMissingHooks(){
             try{

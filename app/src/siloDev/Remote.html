@@ -35,10 +35,11 @@ function sign(message){
   return hex(sha256(join(pad(0x5c),sha256(join(pad(0x36),bytes(message))))));
 }
 const me=hex(crypto.getRandomValues(new Uint8Array(8)));let count=0,session='',busy=Promise.resolve(),lost=0;
-async function call(action){
+async function call(action,again){
   if(!session)session=(await (await fetch('/hello',{method:'POST',cache:'no-store'})).json()).session;
   const n=++count,r=await fetch('/do',{method:'POST',cache:'no-store',headers:{'Content-Type':'text/plain'},body:[me,n,action,sign([session,me,n,action].join('|'))].join('|')});
-  if(r.status===403){session='';throw Error('refused')}
+  // Furrow can start a new session. Ask for it once before giving up.
+  if(r.status===403){session='';if(!again)return call(action,true);throw Error('refused')}
   if(!r.ok)throw Error('offline');
   return r.json();
 }

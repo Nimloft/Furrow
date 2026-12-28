@@ -33,7 +33,7 @@ namespace Furrow.SiloDev {
             if(owner=="" || !d.ready || d.extras>=3 || d.status=="unavailable")return;
             var folder=shelf;var name=Hash(d.id);
             var saved=new List<SavedSubtitle>();
-            Reply info=null;bool complete=true;
+            Reply info=null;bool complete=true,offline=false;
             try{
                 info=await Ask(owner,"extras",new {d.id,d.item,d.file});
                 int number=0;
@@ -50,17 +50,21 @@ namespace Furrow.SiloDev {
                         }
                         s.file=file;saved.Add(s);
                     }catch(Exception e){
-                        failed=true;complete=false;Log("Subtitle not saved: "+e.Message);
+                        failed=true;complete=false;offline|=Unreachable(e);Log("Subtitle not saved: "+e.Message);
                     }
                     if(failed && owner!=await SafeScope())return;
                 }
-            }catch(Exception e){complete=false;Log("Subtitles and skip points: "+e.Message);}
+            }catch(Exception e){complete=false;offline|=Unreachable(e);Log("Subtitles and skip points: "+e.Message);}
+            if(!complete && owner!=await SafeScope())return;
             if(IsDisposed || ownerKey!=owner || shelf!=folder || relocating)return;
             UpdateRecord(d,x=>{
                 if(info!=null){x.hdr=info.hdr;x.markers=info.markers;x.subtitles=saved;}
-                x.extras=complete?ExtrasDone:x.extras+1;
+                // A lost connection is not an attempt. Try again when Silo is back.
+                x.extras=complete?ExtrasDone:offline?x.extras:x.extras+1;
             });
         }
+        // The browser's own message when a request never reached Silo.
+        static bool Unreachable(Exception e){return e.Message=="Failed to fetch";}
         async Task SaveMissingExtras(){
             foreach(var d in Records().Where(x=>x.ready && x.extras<3).Take(20).ToList()){
                 if(pausedTransfer || IsDisposed)return;
@@ -76,7 +80,8 @@ namespace Furrow.SiloDev {
         }
         string LocalUrl(Download d){return "https://offline.furrow.invalid/"+Hash(d.id)+".mkv";}
         string LocalSource(Download d){
-            var resume=d.duration>0&&d.seconds>=d.duration-1?0:d.seconds;
+            // A watched title starts again instead of opening in its credits.
+            var resume=Finished(d) || d.duration>0&&d.seconds>=d.duration-1?0:d.seconds;
             var tracks=LocalSubtitles(d);
             int pick=string.IsNullOrEmpty(desktopPrefs.subtitleLanguage)?-1:tracks.FindIndex(x=>x.language==desktopPrefs.subtitleLanguage && x.forced==desktopPrefs.subtitleForced);
             var more=new {markers=d.markers??new Marker[0],tracks=tracks.Select(x=>x.label).ToArray(),pick,
