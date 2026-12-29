@@ -298,7 +298,7 @@ namespace Furrow.SiloDev
                         await core.ExecuteScriptAsync(Resource("StreamingTests",false).Replace("/* STREAMING_SCRIPT */",Resource("Streaming",false)));
                         await WaitFor(core,"!!window.streamingTest");
                         var streamChecks=await core.ExecuteScriptAsync("window.streamingTest");
-                        Check(streamChecks.StartsWith("[") && form.json.Deserialize<string[]>(streamChecks).Length==15,"4K streaming negotiation "+streamChecks);
+                        Check(streamChecks.StartsWith("[") && form.json.Deserialize<string[]>(streamChecks).Length==17,"4K streaming negotiation "+streamChecks);
                         await core.ExecuteScriptAsync("performance.clearResourceTimings();history.pushState({},null,'/silo/item/movie%3Aheat-1995?libraryId=3')");
                         await Until(() => form.CurrentItem() == "movie:heat-1995", "cached item without catalog request");
                         await core.ExecuteScriptAsync("history.pushState({},null,'/watch/episode%3Atest-2?restart=1')");
@@ -441,6 +441,14 @@ namespace Furrow.SiloDev
                             var expected=form.Palette.Name+"|"+form.Palette.Primary+"|rgb("+edge.R+", "+edge.G+", "+edge.B+")";
                             Check(match==form.json.Serialize(expected),"settings palette "+form.Palette.Name);
                         }
+                        Check(await core.ExecuteScriptAsync(@"(()=>{
+                            // Silo's own markup: a dark track with the watched part inside it.
+                            const track=document.createElement('div');track.dataset.slot='watch-progress';track.style.width='200px';
+                            track.innerHTML='<div style=""height:100%;width:25%;background:var(--primary)""></div>';document.body.append(track);
+                            const fill=track.firstElementChild,shown=getComputedStyle(fill).backgroundColor;
+                            const right=fill.offsetWidth===50&&shown!=='rgba(0, 0, 0, 0)'&&getComputedStyle(track).backgroundColor!==shown;
+                            track.remove();return right;
+                        })()")=="true","watch progress colours only the watched part");
                         if (await core.ExecuteScriptAsync("!!document.querySelector('#furrow-omega')") != "false") throw new Exception("unexpected Omega link");
                         await core.ExecuteScriptAsync(Overlay(true));
                         await WaitFor(core,"document.querySelectorAll('#furrow-omega').length===1 && document.querySelector('img').alt==='Furrow'");

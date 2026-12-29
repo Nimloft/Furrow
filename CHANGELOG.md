@@ -61,6 +61,8 @@
 
 ### Fixes
 
+- 4K HDR titles above 80 Mbps or 24 frames a second play in 4K when the PC supports them. Furrow understated what it could play, so Silo sent a 1080p version.
+- Progress bars on cards show how much you have watched. They always looked full.
 - Starting Furrow again shows the window that is already open, or hidden in the notification area, instead of opening a second copy.
 - A download interrupted after its last byte now finishes. It used to stop with “Silo returned 416” every time. Files that were complete when Furrow closed are kept.
 - A saved title is no longer reported as stopped when Silo misses the final message.

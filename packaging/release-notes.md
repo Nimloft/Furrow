@@ -13,6 +13,7 @@ Furrow 1.2 can switch address when playback keeps buffering, can turn on Windows
 - Get a notification when a show has a new episode, and add it to the queue automatically.
 - Control Furrow from a phone on the same Wi-Fi, see your viewing stats and back up your settings under F2 → Desktop.
 - Plan and Channels now use films from your whole library. Home artwork is sharp as soon as you select a title.
+- 4K HDR titles above 80 Mbps or 24 frames a second now play in 4K on PCs that support them, and progress bars show how much you have watched.
 - Starting Furrow again shows the window that is already open.
 
 ### Updating from 1.1.0 or 1.0.0

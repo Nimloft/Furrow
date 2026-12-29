@@ -70,7 +70,8 @@ main h2 {font-weight:650}
 main a[href*="/item/"] img:not([data-furrow-logo]) {border-radius:12px}
 main a[href*="/item/"]:hover,main .media-card-longpress:hover a {outline:none!important;--tw-ring-color:transparent!important}
 main a[href*="/item/"]:focus-visible {outline:2px solid var(--fr-muted);outline-offset:3px;border-radius:12px}
-[data-slot=watch-progress] {background:var(--primary)!important;height:4px!important}
+/* This is the track. Silo sizes and colours the watched part inside it. */
+[data-slot=watch-progress] {height:4px!important}
 section.settings-section {
   background:linear-gradient(115deg,color-mix(in srgb,var(--fr-glow) 16%,var(--fr-panel)),var(--fr-panel))!important;
   border:1px solid #ffffff10!important;

@@ -49,9 +49,9 @@ On detected Omega servers choose **Menu → Compare speeds** or **Settings → P
 
 ### 4K HDR playback
 
-**F2 → Playback → Prefer segmented streaming for 4K HDR** is on by default. Reopen a title after changing it. Furrow checks WebView2 for HEVC Main 10 HDR10 and AAC support through Media Source Extensions. For recognised 2160p HEVC HDR versions on compatible Silo v3 servers, Furrow asks for HLS to avoid interrupted progressive byte-range requests. Turn the switch off to return to Silo’s default negotiation.
+**F2 → Playback → Prefer segmented streaming for 4K HDR** is on by default. Reopen a title after changing it. Furrow checks WebView2 for HEVC Main 10 HDR10 and AAC support through Media Source Extensions. For recognised 2160p HEVC HDR versions on compatible Silo v3 servers, Furrow asks for HLS to avoid interrupted progressive byte-range requests. It tells Silo the highest limits WebView2 confirms, up to 160 Mbps and 60 frames a second. Turn the switch off to return to Silo’s default negotiation.
 
-Open **… → Playback info** in Silo to see the actual video resolution, play method and codecs. Direct Streaming can preserve 4K video while Silo converts audio to AAC or maps Dolby Vision to its HDR10 base. Silo still applies server rules, quality settings and connection limits. The switch leaves downloads and Watch Party playback alone.
+Open **… → Playback info** in Silo to see the actual video resolution, play method and codecs. Direct Streaming can preserve 4K video while Silo converts audio to AAC or maps Dolby Vision to its HDR10 base. Silo still applies server rules, quality settings and connection limits. On Auto it sends 4K only when your measured speed is about 25% above the file’s bitrate. Silo also remembers the version you last played, so choose the 4K version on the title page if a title resumes in 1080p. The switch leaves downloads and Watch Party playback alone.
 
 ### Playback tools
 
