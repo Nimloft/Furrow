@@ -173,29 +173,40 @@
         result.ms=n?Math.min(result.ms,ms):ms;
       }
       result.target=Math.max(0,Math.round(Number(cap.bandwidth_probe_target_kbps)||0));
-      if(!cap.features?.includes('connection_speed_v1')||!cap.bandwidth_probe_url||cap.bandwidth_probe_automatic===false)return result;
+      if(!cap.features?.includes('connection_speed_v1')||!cap.bandwidth_probe_url)return result;
       const url=new URL(cap.bandwidth_probe_url,location.origin);
       if(url.origin!==location.origin||!url.pathname.startsWith(base))return result;
       url.searchParams.set('size','20000000');
-      const headers=new Headers(session);headers.set('Accept','application/octet-stream');
-      for(const k of ['Range','If-Range','If-None-Match','If-Modified-Since','Content-Type'])headers.delete(k);
-      let probe;
-      // A redirect means media uses its own host whichever address is chosen.
-      try{probe=await request(url,{headers,signal,mode:'same-origin',redirect:'error',cache:'no-store'})}catch(e){if(signal.aborted)throw e;return result}
-      if(!probe.ok)return result;
-      const body=probe.body.getReader();
-      let from=0,bytes=0,spent=0;
+      // Silo may send the test to the host its media comes from, which accepts only these
+      // headers. The browser drops Authorization on the way, and the profile token stays here.
+      const headers=new Headers();
+      for(const [name,value] of session)
+        if(/^(?:authorization|x-profile-id|x-silo-(?:device-(?:name|platform|id)|client(?:-(?:family|version|build|channel))?))$/i.test(name))headers.set(name,value);
+      headers.set('Accept','application/octet-stream');
+      // A failed test says nothing about playback, so it is a note and not an error.
+      const stop=new AbortController(),quit=()=>stop.abort();
+      signal.addEventListener('abort',quit);
+      let limit=setTimeout(quit,8000),from=0,bytes=0,spent=0;
       try{
-        for(;;){
+        const probe=await request(url,{headers,signal:stop.signal,mode:'cors',redirect:'follow',cache:'no-store'});
+        if(!probe.ok){
+          const wait=parseInt(probe.headers.get('Retry-After'),10);quit();
+          result.note=probe.status===429?'Speed test limit reached. Try again '+(wait>0?'in '+wait+' s':'later'):'Speed test failed (HTTP '+probe.status+')';
+          return result;
+        }
+        const body=probe.body.getReader();
+        while(true){
           const block=await body.read(),now=performance.now();
-          check(scope===owner,'Profile changed.');
           if(block.done)break;
-          if(!from){from=now;continue} // Start the clock once data flows.
+          if(!from){from=now;clearTimeout(limit);limit=setTimeout(quit,3500);continue} // Start the clock once data flows.
           bytes+=block.value.length;spent=now-from;
           if(spent>=3000||(spent>=500&&result.target&&bytes*8/spent>=result.target))break;
         }
-      }finally{body.cancel().catch(()=>{})}
+      }catch(e){if(signal.aborted)throw e}
+      finally{clearTimeout(limit);signal.removeEventListener('abort',quit);quit()}
+      check(scope===owner,'Profile changed.');
       if(bytes>=65536&&spent>0)result.kbps=Math.min(1000000,Math.round(bytes*8/spent));
+      else result.note=from?'The speed test did not finish':'The speed test did not connect';
       return result;
     }
     if(op==='library'){

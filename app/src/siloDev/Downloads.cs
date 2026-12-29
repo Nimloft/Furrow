@@ -268,6 +268,7 @@ namespace Furrow.SiloDev
             using(var output=new FileStream(path+".part",start>0?FileMode.Append:FileMode.Create,FileAccess.Write,FileShare.None,65536,true)){
                 if(output.Length!=start)throw new Exception("Partial file changed.");
                 SaveRecord(d);
+                StartPace();
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 for(;;){
                     var raw=await Receive(source,ticket);
@@ -761,7 +762,11 @@ namespace Furrow.SiloDev
                     Notice("The download folder is not connected. Reconnect the drive or choose another folder in Settings → Downloads.");return;
                 }
                 Directory.CreateDirectory(shelf);
-                if(scope!="")File.WriteAllLines(last,new[]{Hash(server.AbsoluteUri),key});
+                if(scope!=""){
+                    File.WriteAllLines(last,new[]{Hash(server.AbsoluteUri),key});
+                    // Offline there is no profile to ask. Titles saved here count for this one.
+                    RememberShelf(key,json.Deserialize<string[]>(scope)[2]);
+                }
                 Notice(scope==""?"Offline  ·  Last active download profile":"Saved on this PC    ·    Original quality");
                 Work(RefreshDownloads);
             }catch(Exception ex){if(!panel.IsDisposed)panel.BringToFront();Notice(ex.Message);}
@@ -838,8 +843,11 @@ namespace Furrow.SiloDev
                 }));
             }
             if(working && (transfer!=null || smartRunning))library.Controls.Add(ShelfButton("Pause download",delegate{
+                // Nothing has finished, so do not send the PC to sleep.
+                bool stay=sleepAfterDownloads;SleepAfterDownloads(false);
                 if(smartRunning){var settings=ReadSmart();settings.paused=true;WriteSmart(settings);}
                 PauseDownload();
+                if(stay)Answer("Download paused. The PC will stay on.");
             }));
             var item=ownerKey==""?null:CurrentItem();
             if(ownerKey!="" && shelf!="")QueueControls(item,width);
@@ -1133,8 +1141,8 @@ namespace Furrow.SiloDev
             var view=localView;
             if(view==null||view.CoreWebView2==null)return;
             var script=action=="accept"?"accept()":action=="subs"?"cycleSubs()":action=="toggle"?"v.paused?v.play():v.pause()":action=="rewind"||action=="left"?"v.currentTime-=10":
-                action=="forward"||action=="next"||action=="right"?"v.currentTime+=10":
-                action=="louder"||action=="quieter"?"v.volume=Math.max(0,Math.min(1,v.volume"+(action=="louder"?"+":"-")+".05));v.muted=false":"";
+                action=="next"?"nextNow()":action=="forward"||action=="right"?"v.currentTime+=10":
+                action=="louder"||action=="quieter"||action=="up"||action=="down"?"v.volume=Math.max(0,Math.min(1,v.volume"+(action=="louder"||action=="up"?"+":"-")+".05));v.muted=false":"";
             if(script!="")view.ExecuteScriptAsync(script);
         }
         void SaveLocal(Download d){

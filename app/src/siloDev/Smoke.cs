@@ -23,6 +23,8 @@ namespace Furrow.SiloDev
             // Playback requests in order: address, quality, position and estimate. A replan starts with !.
             static bool chainFixture;
             static int probes;
+            // How address B answers a speed test: null, redirect, manual, limit or hang.
+            static string probeMode,probeMedia,mediaHeaders="";
             static readonly System.Collections.Generic.List<string> chainLog=new System.Collections.Generic.List<string>();
             // Stand in for Silo's player on a slow connection. Its clock starts 100 seconds into the title.
             const string ChainPlayer="window.siloPost=(path,b)=>fetch('/api/v2/playback/'+path,{method:'POST',body:JSON.stringify({protocol_version:3,playback_attempt_id:'attempt',...b})});"+
@@ -46,8 +48,11 @@ namespace Furrow.SiloDev
                     int contentLength=0;
                     long rangeStart=-1;
                     var identity=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    bool media=request.Contains("/stream/bandwidth-probe/") && request.StartsWith("GET ");
+                    if(media)mediaHeaders="";
                     while (!string.IsNullOrEmpty(line=await reader.ReadLineAsync()))
-                        if(line.StartsWith("Range: bytes=",StringComparison.OrdinalIgnoreCase))rangeStart=long.Parse(line.Substring(13).TrimEnd('-'));
+                        if(media)mediaHeaders+=line+"\n";
+                        else if(line.StartsWith("Range: bytes=",StringComparison.OrdinalIgnoreCase))rangeStart=long.Parse(line.Substring(13).TrimEnd('-'));
                         else if(line.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase))contentLength=int.Parse(line.Split(':')[1]);
                         else if(line.StartsWith("X-Silo-",StringComparison.OrdinalIgnoreCase))identity.Add(line);
                     if(contentLength<0 || contentLength>1024*1024)throw new InvalidDataException("Unexpected fixture request length");
@@ -61,11 +66,24 @@ namespace Furrow.SiloDev
                     }
                     if(routeProfile!=null && (request.Contains("/system/identity ") || request.Contains("/playback/capabilities "))){
                         var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"+(request.Contains("/system/identity ")?"{\"server_id\":\"one\"}":
-                            "{\"features\":[\"connection_speed_v1\"],\"bandwidth_probe_url\":\"/api/v2/playback/bandwidth-probe?media_path=true\",\"bandwidth_probe_target_kbps\":900000}"));
+                            "{\"features\":[\"connection_speed_v1\"],\"bandwidth_probe_url\":\"/api/v2/playback/bandwidth-probe?media_path=true\",\"bandwidth_probe_target_kbps\":900000"+(name=="B" && probeMode=="manual"?",\"bandwidth_probe_automatic\":false":"")+"}"));
                         await stream.WriteAsync(reply,0,reply.Length);continue;
+                    }
+                    // A media host of its own, as Silo's proxy answers it.
+                    if(request.Contains("/stream/bandwidth-probe/")){
+                        var reply=Encoding.ASCII.GetBytes("HTTP/1.1 "+(media?"200 OK\r\nContent-Type: application/octet-stream":"204 No Content\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: "+
+                            "Accept, Authorization, Content-Type, Range, X-Profile-Id, X-Silo-Device-Name, X-Silo-Device-Platform, X-Silo-Device-Id, X-Silo-Client, X-Silo-Client-Version")+"\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(reply,0,reply.Length);
+                        for(int i=0;media && i<20;i++){await stream.WriteAsync(new byte[32768],0,32768);await Task.Delay(5);}
+                        continue;
                     }
                     if(request.Contains("/playback/bandwidth-probe?media_path=true&size=20000000 ")){
                         probes++;
+                        if(name=="B" && (probeMode=="redirect" || probeMode=="limit")){
+                            var answer=Encoding.ASCII.GetBytes("HTTP/1.1 "+(probeMode=="limit"?"429 Too Many Requests\r\nRetry-After: 40":"307 Temporary Redirect\r\nLocation: "+probeMedia+"stream/bandwidth-probe/token?size=20000000")+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                            await stream.WriteAsync(answer,0,answer.Length);continue;
+                        }
+                        if(name=="B" && probeMode=="hang"){await Task.Delay(13000);continue;}
                         var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n");
                         await stream.WriteAsync(reply,0,reply.Length);
                         for(int i=0;i<20;i++){await stream.WriteAsync(new byte[32768],0,32768);await Task.Delay(quick?5:90);}
@@ -177,7 +195,7 @@ namespace Furrow.SiloDev
                     await stream.WriteAsync(data, 0, data.Length);
                     if(routeProfile!=null){
                         // Stand in for Silo: restore the saved sign-in, then start a watch route.
-                        var signIn=Encoding.ASCII.GetBytes("<script>fetch('/api/v2/home/sections/sample/items',{headers:{'X-Profile-Id':'"+(quick?quickProfile:routeProfile)+"','X-Silo-Device-Id':'fixture',Authorization:'fixture'}});"+
+                        var signIn=Encoding.ASCII.GetBytes("<script>fetch('/api/v2/home/sections/sample/items',{headers:{'X-Profile-Token':'secret','X-Profile-Id':'"+(quick?quickProfile:routeProfile)+"','X-Silo-Device-Id':'fixture',Authorization:'fixture'}});"+
                             (chainFixture?ChainPlayer+"if(location.pathname.startsWith('/watch/'))setTimeout(()=>siloStart().then(siloVideo),300)</script>":
                             "if(location.pathname.startsWith('/watch/'))setTimeout(()=>fetch('/api/v2/playback/start',{method:'POST',body:'{\"file_id\":42}'}),300)</script>"));
                         await stream.WriteAsync(signIn,0,signIn.Length);
@@ -1171,7 +1189,7 @@ namespace Furrow.SiloDev
                         Console.WriteLine("PASS end-to-end complete");
                         result = 0;
                     }
-                    catch (Exception e) { Console.Error.WriteLine(e + " " + form.status.Text+" "+(form.transferStatus==null?"":form.transferStatus.Text)); }
+                    catch (Exception e) { Console.Error.WriteLine(e + " " + form.status.Text+" "+(form.transferStatus==null?"":form.transferStatus.Text)+" window="+form.WindowState+" visible="+form.Visible+" working="+form.working+" measuring="+form.measuringRoutes+" signed out="+form.routeSignIn); }
                     finally {
                         // Keep WebView2 minidumps from this run with the test log.
                         foreach (var dump in CrashReports(form.home).Where(f => f.LastWriteTimeUtc > started))

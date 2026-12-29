@@ -39,10 +39,17 @@ namespace Furrow.SiloDev {
         static bool InWindow(int start,int end,int hour){
             return start==end || (start<end?hour>=start && hour<end:hour>=start || hour<end);
         }
+        // Where the current limit started. What came before it was allowed at the time.
+        int paceRate;
+        long paceFrom,pacedBytes;
+        double paceStart,pacedSeconds;
+        void StartPace(){paceRate=desktopPrefs.limitKiB;paceFrom=pacedBytes=0;paceStart=pacedSeconds=0;}
         async Task PaceTransfer(long bytes,double seconds){
             var rate=desktopPrefs.limitKiB;
+            if(rate!=paceRate){paceRate=rate;paceFrom=pacedBytes;paceStart=pacedSeconds;}
+            pacedBytes=bytes;pacedSeconds=seconds;
             if(rate<=0)return;
-            var delay=bytes/(rate*1024.0)-seconds;
+            var delay=(bytes-paceFrom)/(rate*1024.0)-(seconds-paceStart);
             while(delay>0 && !pausedTransfer && !IsDisposed && rate==desktopPrefs.limitKiB){
                 int ms=Math.Max(1,(int)Math.Min(250,delay*1000));
                 await Task.Delay(ms);delay-=ms/1000.0;

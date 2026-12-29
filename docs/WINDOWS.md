@@ -27,11 +27,11 @@ If a stream keeps buffering, Furrow changes one thing at a time and continues fr
 2. 1080p, if the title is playing in 4K.
 3. A 1080p transcode at 6 Mbps, then 3 Mbps.
 
-A short message says what changed. Furrow stays on whatever works for the rest of the title. The next title starts at normal quality, and addresses that buffered are left alone for 30 minutes. If nothing is left, Silo can lower the quality further. An address must answer before Furrow moves to it, and nothing changes while your connection is down.
+A short message says what changed. Furrow stays on whatever works for the rest of the title. The next title starts at normal quality, and addresses that buffered are left alone for 30 minutes. If nothing is left, Silo can lower the quality further. An address must answer before Furrow moves to it, and nothing changes while your connection is down or while a title downloads.
 
 Silo decides which qualities a title offers, so a server without transcoding only changes address. A quality you choose in Silo’s player is never changed. To return to full quality, choose one there or reopen the title.
 
-Furrow does not test speeds by itself. It checks once that each address reaches the same server and profile. **Test speeds now** uses Silo’s own speed test, up to 20 MB for each address, and is skipped on metered connections. For the next 12 hours titles open on another address when it is at least 20% faster in a way playback can use. An Omega comparison from the last day counts too.
+Furrow does not test speeds by itself. It checks once that each address reaches the same server and profile. **Test speeds now** uses Silo’s own speed test, up to 20 MB for each address, and is not available on metered connections. Results appear on the same page as each address finishes. Silo allows only a few tests in ten minutes. If one cannot run, the page says why and the address stays available for buffering. An address you have not signed in to takes about 25 seconds to report that. For the next 12 hours titles open on another address when it is at least 20% faster in a way playback can use. An Omega comparison from the last day counts too.
 
 After playback Furrow returns to your usual address, where downloads and moments are kept. The next episode stays on the address already playing. Watch Party, channels, recap replays and titles with an automatic Intermission timer stay as they are. **Ctrl+Shift+I** shows which address is playing.
 
@@ -111,7 +111,7 @@ Titles downloaded with an earlier version get subtitles and skip points the next
 
 **F2 → Downloads → Change download folder** moves saved files to a “Furrow Downloads” folder in the location you choose. Pause transfers and stop offline playback first. Furrow copies to another drive before deleting the originals, and you can stop the move at any time. Network paths are not supported. Drives formatted as FAT32 cannot hold files over 4 GB. Keep an external drive connected while you use Downloads.
 
-Queued starts follow local time. Equal start and end hours mean all day. An overnight window can run from 22:00 to 06:00. Furrow must be open and signed in. A transfer already running can finish after the window closes. Failed items retry after 30 and 60 seconds, then wait for a manual retry. Smart Downloads carries on with your other shows if one cannot be checked. The speed setting limits average file transfer speed, including immediate and Smart downloads.
+Queued starts follow local time. Equal start and end hours mean all day. An overnight window can run from 22:00 to 06:00. Furrow must be open and signed in. A transfer already running can finish after the window closes. Failed items retry after 30 and 60 seconds, then wait for a manual retry. Smart Downloads carries on with your other shows if one cannot be checked. The speed setting limits average file transfer speed, including immediate and Smart downloads. A change applies from that moment.
 
 Open **Ctrl+D** to see saved manual and Smart downloads, partial files and free disk space. Two or more episodes of a show are grouped together. **Remove watched** deletes titles you have watched to at least 95% after their progress syncs. During a transfer Furrow shows average speed since the last start or resume. When the file size is known it also shows percentage and estimated time remaining for the current file.
 
@@ -146,13 +146,14 @@ These options are in **F2 → Playback**.
 
 - **Turn on Windows HDR for HDR titles** works on a screen that Windows lists as HDR capable. The screen can go black for a moment. HDR stays on between episodes and turns off about five seconds after you leave the player. If HDR was already on, Furrow leaves it on. If Windows does not turn it off, Furrow tries again every 30 seconds while open. After a crash Furrow turns HDR off the next time it starts.
 - **Night sound** lifts speech and softens loud scenes, in stereo. Some streams come from a host that does not let Furrow process the sound. They play normally and the title bar says so. Furrow tries again with the next title.
+- The Windows volume mixer lists Furrow by name and icon a few seconds after sound starts. Apps that list sound by program file still show msedgewebview2.exe.
 - **Fullscreen on** picks a screen. If it is not connected, Furrow uses the screen it is on.
 
 ### Phone remote
 
 Open **F2 → Desktop → Phone remote** and scan the code with your phone. Both devices need the same Wi-Fi. If Windows asks, allow Furrow on private networks.
 
-The remote is off until you open it. It stops when you choose **Turn off** or close Furrow, and each start has a new code. Scan again if the PC changes network. Anyone with the code can press the remote's buttons, so share it only with people you trust. Requests are signed with the code, which is never sent over the network. The connection is not encrypted, so the title and position could be read by someone else on the same network. The remote cannot open files, settings or your Silo session.
+The remote is off until you open it. It stops when you choose **Turn off** or close Furrow, and each start has a new code. Scan again if the PC changes network. **Next** opens the next episode, or moves ten seconds forward when there is none. Anyone with the code can press the remote's buttons, so share it only with people you trust. Requests are signed with the code, which is never sent over the network. The connection is not encrypted, so the title and position could be read by someone else on the same network. The remote cannot open files, settings or your Silo session.
 
 ### New episode alerts
 

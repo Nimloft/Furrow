@@ -271,7 +271,7 @@ namespace Furrow.SiloDev
                 menu.Items.Add("Silo subtitles and search",null,delegate{WebAction("subtitle-search");});
             if (watchPage != null) menu.Items.Add("What did they say?    "+Hint(Keys.F6),null,delegate{PlayerAction("replay");});
             menu.Items.Add("Phone remote"+(remote==null?"":"   ·   On"),null,delegate{BeginInvoke(new Action(ShowRemote));});
-            menu.Items.Add("Viewing stats",null,delegate{BeginInvoke(new Action(ShowViewing));});
+            menu.Items.Add("Viewing stats",null,delegate{BeginInvoke(new Action(OpenViewing));});
             var sleep=new ToolStripMenuItem(SleepLabel+"    "+Hint(Keys.Control|Keys.Shift|Keys.S));
             SleepChoices(sleep.DropDownItems);
             menu.Items.Add(sleep);

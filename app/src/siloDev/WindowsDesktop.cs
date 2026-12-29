@@ -179,7 +179,7 @@ namespace Furrow.SiloDev {
                 }
                 if(++desktopTicks%2==0)HdrTick();
                 if(desktopTicks%5!=0)return;
-                PowerTick();OpenTick();
+                PowerTick();OpenTick();AudioTick();
                 if(stats.Visible)RefreshStats();
                 if(desktopTicks%25==0){
                     if(desktopPrefs.theme=="Windows"){

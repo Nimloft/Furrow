@@ -6,7 +6,7 @@
 
 - **F2 → Servers → Switch when playback keeps buffering** is for one Silo server with several addresses, such as direct and CDN. It is off by default.
 - When a stream keeps buffering, Furrow tries the next address, then 1080p, then a lower-bitrate 1080p transcode. It continues from the same position and stays on whatever works for the rest of the title. On Omega the order is Direct, CDN, CDN 2.
-- Furrow never tests speeds by itself. **Test speeds now** runs a test when you want one, and titles then open on the fastest address for 12 hours.
+- Furrow never tests speeds by itself. **Test speeds now** runs a test and shows the results on the same page. It also measures addresses that send video from a separate media host, and says why when a test cannot run. Titles then open on the fastest address for 12 hours.
 - Every address keeps its own sign-in. Connect to each one once and choose the same profile. Furrow checks that both match before using an address, and plays on your usual address if another one fails.
 - Choose **Always play from here** or **Avoid during busy hours** for each address.
 - Downloads can come from the fastest address too. If that fails, the download continues from your usual address.
@@ -40,7 +40,7 @@
 - **Turn on Windows HDR for HDR titles** switches HDR on before playback and off afterwards. It is off by default.
 - **Night sound** lifts speech and softens loud scenes. It plays in stereo and leaves streams alone if it cannot process their sound.
 - **Fullscreen on** picks the screen Furrow uses for fullscreen, such as a TV.
-- Windows volume and lock screen controls show the title and artwork.
+- Windows volume and lock screen controls show the title and artwork. The volume mixer lists Furrow by name and icon instead of msedgewebview2.
 - Right-click Furrow on the taskbar to continue the last title or open Downloads or Plan.
 - **Phone remote** controls Furrow from a phone on the same Wi-Fi. Scan the code to connect. It is off until you open it, stops with Furrow and uses a new code each time.
 - **Viewing stats** shows hours watched, top shows and top films for the month, the year or all time. It stays on your PC and you can turn it off or delete it.

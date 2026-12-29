@@ -29,6 +29,12 @@ namespace Furrow.SiloDev {
             dialog.Disposed+=delegate{slide.Dispose();};
             string current=first;
             Action<string> select=null;
+            // Text that changes while the page is open, such as speed test results.
+            var live=new System.Collections.Generic.List<Action>();
+            var refresh=new Timer{Interval=500};
+            refresh.Tick+=delegate{foreach(var update in live)update();};
+            dialog.Disposed+=delegate{refresh.Dispose();};
+            refresh.Start();
             Action<Action> launch=run=>{dialog.Close();BeginInvoke(run);};
             select=target=>{
                 string query=search.Text.Trim();
@@ -41,6 +47,7 @@ namespace Furrow.SiloDev {
                 foreach(Button button in nav.Controls.OfType<Button>())StyleAction(button,!searching && button.Text==target);
                 about.Visible=!searching && target=="About";body.Visible=false;
                 if(target=="About" && !searching)return;
+                live.Clear();
                 body.SuspendLayout();
                 while(body.Controls.Count>0)body.Controls[0].Dispose();
                 body.AutoScrollPosition=Point.Empty;
@@ -50,6 +57,10 @@ namespace Furrow.SiloDev {
                         Width=510,Height=compact?30:40,ForeColor=RGB(Palette.Text)});
                     Action<string> note=text=>body.Controls.Add(new Label{Text=text,Width=500,AutoSize=true,
                         MaximumSize=new Size(500,0),ForeColor=RGB(Palette.Muted),Margin=new Padding(4,4,0,10)});
+                    Action<Func<string>> status=read=>{
+                        note(read());var label=body.Controls[body.Controls.Count-1];
+                        live.Add(()=>{if(!label.IsDisposed && label.Text!=read())label.Text=read();});
+                    };
                     Action<string,Action> command=(text,run)=>{
                         var b=ShelfButton(text,run);b.AutoSize=false;b.Size=new Size(500,compact?34:40);
                         b.TextAlign=ContentAlignment.MiddleLeft;body.Controls.Add(b);
@@ -121,7 +132,7 @@ namespace Furrow.SiloDev {
                         note("Playback restoration needs page restoration. Silo controls the resume position. Party links are excluded.");
                         command("Phone remote"+(remote==null?"":"     On"),()=>launch(ShowRemote));
                         note("Scan a code to control Furrow from a phone on the same Wi-Fi. It stays off until you open it and stops when Furrow closes.");
-                        command("Viewing stats",()=>launch(ShowViewing));
+                        command("Viewing stats",()=>launch(OpenViewing));
                         toggle("Keep viewing stats on this PC",!prefs.noViewing,v=>{prefs.noViewing=!v;UpdateJumpList();});
                         note("Hours watched, top shows and top films. Nothing is sent anywhere. This also adds Continue to the taskbar menu.");
                         command("Save a backup",()=>launch(SaveBackup));
@@ -210,13 +221,13 @@ namespace Furrow.SiloDev {
                                 if(known.Count==0)note("Connect to another address below, then return here to include it.");
                                 var choices=new[]{"Choose automatically","Always play from here","Avoid during busy hours"};var rules=new[]{null,"always","busy"};
                                 Action<Uri> details=uri=>{
-                                    note("Recent speeds in Mbps: "+RouteHistory(uri));
+                                    status(()=>"Recent speeds in Mbps: "+RouteHistory(uri));
                                     options("Use "+RouteName(uri),choices,Array.IndexOf(rules,RouteRule(uri)),i=>{
                                         SetRouteRule(uri,rules[i]);dialog.BeginInvoke(new Action(()=>select(page)));
                                     });
                                 };
                                 if(known.Count>0){
-                                    note(usual.Host+"   ·   Usual address   ·   "+RouteStatus(usual));
+                                    status(()=>usual.Host+"   ·   Usual address   ·   "+RouteStatus(usual));
                                     if(RouteAddresses().Count>0)details(usual);
                                 }
                                 foreach(var item in known){
@@ -225,7 +236,7 @@ namespace Furrow.SiloDev {
                                     toggle("Include "+uri.Host+(uri.IsDefaultPort?"":":"+uri.Port)+uri.AbsolutePath.TrimEnd('/'),on,v=>{
                                         SetRoute(entry,v);dialog.BeginInvoke(new Action(()=>select(page)));
                                     });
-                                    if(on){note(RouteStatus(uri));details(uri);}
+                                    if(on){status(()=>RouteStatus(uri));details(uri);}
                                 }
                                 if(RouteAddresses().Count>0){
                                     var times=Enumerable.Range(0,24).Select(n=>n.ToString("00")+":00").ToArray();
@@ -234,7 +245,15 @@ namespace Furrow.SiloDev {
                                         options("Busy hours end",times,prefs.busyEnd,i=>prefs.busyEnd=i);
                                     }
                                     toggle("Download from the fastest address too",!prefs.homeDownloads,v=>prefs.homeDownloads=!v);
-                                    command("Test speeds now",()=>launch(()=>{routeTest=true;routeRetry=DateTime.MinValue;}));
+                                    command("Test speeds now",()=>{
+                                        if(routeTest)return;
+                                        if(restrictedNetwork()){DesktopPrompt(dialog,"Speed tests need an unmetered connection.");return;}
+                                        routeTest=true;routeRetry=DateTime.MinValue;
+                                        foreach(var update in live)update();
+                                    });
+                                    var press=(Button)body.Controls[body.Controls.Count-1];
+                                    live.Add(()=>{if(!press.IsDisposed)press.Text=routeTest?"Testing speeds. This can take a minute":"Test speeds now";});
+                                    live[live.Count-1]();
                                     note("Furrow never tests speeds by itself. A test uses up to 20 MB for each address and needs an unmetered connection. Titles then open on the fastest address for 12 hours.");
                                 }
                             }

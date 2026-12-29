@@ -108,7 +108,7 @@ namespace Furrow.SiloDev {
             }
             if(message.StartsWith("delay:",StringComparison.Ordinal)){
                 if(double.TryParse(message.Substring(6),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out rate) && Math.Abs(rate)<=60)
-                    UpdateRecord(d,x=>x.subtitleDelay=rate);
+                    try{UpdateRecord(d,x=>x.subtitleDelay=rate);}catch(IOException e){Log("Subtitle timing: "+e.Message);}
                 return true;
             }
             if(!message.StartsWith("subs:",StringComparison.Ordinal))return false;

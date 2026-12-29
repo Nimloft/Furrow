@@ -20,7 +20,6 @@ namespace Furrow.SiloDev {
         }
         void PowerTick(){
             bool active=Transferring;
-            if(sleepAfterDownloads && pausedTransfer && !working){SleepAfterDownloads(false);Notice("The PC will stay on because a download was paused.");}
             // A scheduled queue needs the PC awake only when someone asked for sleep afterwards.
             bool pending=sleepAfterDownloads && !active && QueueWaiting();
             bool awake=!desktopPrefs.allowSleep && (active || pending);

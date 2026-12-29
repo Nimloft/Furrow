@@ -23,6 +23,8 @@ namespace Furrow.SiloDev
             public int target {get;set;}
             public int ms {get;set;}
             public string error {get;set;}
+            // Why there is no speed, when the address itself works.
+            public string note {get;set;}
         }
         sealed class CarriedMoments
         {
@@ -173,7 +175,13 @@ namespace Furrow.SiloDev
         }
         string RouteStatus(Uri uri){
             RouteSpeed speed,current;
-            if(routeTest)return "Testing…";
+            if(routeTest){
+                // Show each result as soon as it is in.
+                if(routeSignIn)return "Sign in to Silo and choose your profile first";
+                if(routeProgress==null)return RoutesBusy()?"Waiting for playback or a transfer to finish":"Testing…";
+                if(!routeProgress.TryGetValue(uri.AbsoluteUri,out speed))return "Testing…";
+                return speed.error??(speed.kbps>0?Mbps(speed.kbps)+" Mbps":speed.note??"This server has no speed test");
+            }
             if(!routeSpeeds.TryGetValue(uri.AbsoluteUri,out speed))return measuringRoutes?"Checking…":"Not checked yet";
             if(speed.error!=null)return speed.error;
             if(!SameOrigin(uri,Home) && routeSpeeds.TryGetValue(Home.AbsoluteUri,out current) && current.error==null){
@@ -181,10 +189,11 @@ namespace Furrow.SiloDev
                 if(speed.profile!=current.profile)return "Another profile is selected there";
             }
             if(Avoided(uri))return "Had trouble there. Trying again later";
-            return speed.kbps>0?Mbps(speed.kbps)+" Mbps":routesTested?"This server has no speed test":"Ready";
+            return speed.kbps>0?Mbps(speed.kbps)+" Mbps":speed.note??(routesTested?"This server has no speed test":"Ready");
         }
 
-        bool routesTested;
+        bool routesTested,routeSignIn;
+        Dictionary<string,RouteSpeed> routeProgress;
         bool RoutesBusy(){
             return IsDisposed || working || relocating || homeServer!=null || localView!=null || omegaPanel!=null ||
                 // Playback can start before the first check. It needs the addresses if it buffers.
@@ -200,6 +209,7 @@ namespace Furrow.SiloDev
                 var scope=await SafeScope();
                 if(addresses.Count==0 || scope=="" || RoutesBusy())return;
                 var found=new Dictionary<string,RouteSpeed>();
+                if(test)routeProgress=found;
                 // One at a time, so the tests do not share the connection.
                 found[from.AbsoluteUri]=await Measure(()=>AskPage(web,scope,"speed",new {test}));
                 foreach(var uri in addresses){
@@ -211,7 +221,7 @@ namespace Furrow.SiloDev
                 foreach(var pair in found){
                     RouteSpeed before;
                     if(!test && pair.Value.error==null && routeSpeeds.TryGetValue(pair.Key,out before) && before.error==null){
-                        pair.Value.kbps=before.kbps;pair.Value.target=before.target;pair.Value.ms=before.ms;
+                        pair.Value.kbps=before.kbps;pair.Value.target=before.target;pair.Value.ms=before.ms;pair.Value.note=before.note;
                     }
                 }
                 routeSpeeds.Clear();
@@ -220,10 +230,10 @@ namespace Furrow.SiloDev
                 FillSavedSpeeds();
                 measuredRoutes=DateTime.UtcNow;measuredFor=scope;
                 PickRoute();
-                Log((test?"Routes measured: ":"Routes checked: ")+string.Join(", ",routeSpeeds.Values.Select(x=>x.error??x.kbps+" kbps, "+x.ms+" ms"))+
+                Log((test?"Routes measured: ":"Routes checked: ")+string.Join(", ",routeSpeeds.Values.Select(x=>x.error??x.kbps+" kbps, "+x.ms+" ms"+(x.note==null?"":" ("+x.note+")")))+
                     (bestRoute==null?". Staying on this address.":". Another address is faster."));
             }catch(InvalidOperationException){}
-            finally{measuringRoutes=false;}
+            finally{measuringRoutes=false;routeProgress=null;}
         }
         void PickRoute(){
             RouteSpeed current;
@@ -339,8 +349,10 @@ namespace Furrow.SiloDev
             var others=StallRoutes();
             var ready=await Task.WhenAll(others.Concat(new[]{from}).Select(x=>Answers(x)));
             if(IsDisposed || watchPage==null || server!=from || CurrentItem()!=item)return;
+            // A download runs in this page. One that started meanwhile must not be cut off.
+            if(working || relocating){await web.ExecuteScriptAsync("window.frRoutes?.pass(false)");return;}
             for(int i=0;i<others.Count;i++)if(ready[i] && await MoveStalled(others[i]))return;
-            if(IsDisposed || watchPage==null || server!=from || CurrentItem()!=item)return;
+            if(IsDisposed || watchPage==null || server!=from || CurrentItem()!=item || working || relocating)return;
             if(!ready.Last()){
                 Log("Playback stopped because the address does not answer. Waiting for it.");
                 await web.ExecuteScriptAsync("window.frRoutes?.pass(false)");return;
@@ -356,7 +368,7 @@ namespace Furrow.SiloDev
         async Task<bool> MoveStalled(Uri target){
             var from=server;
             await CarryMoments();
-            if(IsDisposed || watchPage==null || server!=from)return false;
+            if(IsDisposed || watchPage==null || server!=from || working || relocating)return false;
             routeTarget=target;
             var moved=await web.ExecuteScriptAsync("window.frRoutes?.move("+json.Serialize(new {root=target.AbsoluteUri,home=from.AbsolutePath})+")===true");
             if(moved!="true"){routeTarget=null;return false;}
@@ -377,6 +389,7 @@ namespace Furrow.SiloDev
                 if(!desktopPrefs.fastRoute && routeOffer==null)return;
                 var scope=await SafeScope();
                 if(IsDisposed || homeServer!=null)return;
+                routeSignIn=scope=="";
                 if(scope!="" && measuredFor!=null && scope!=measuredFor)ForgetRoutes();
                 var age=DateTime.UtcNow-measuredRoutes;
                 // A stale speed no longer counts. Rules can follow the clock.
@@ -392,8 +405,10 @@ namespace Furrow.SiloDev
                     var last=measuredRoutes;
                     if(DateTime.UtcNow<routeRetry)return;
                     routeRetry=DateTime.UtcNow.AddMinutes(1);
-                    await MeasureRoutes(routeTest);
-                    if(measuredRoutes!=last){routeTest=false;await OfferRoute();}
+                    // Someone can ask for a speed test while the first check is running.
+                    bool test=routeTest;
+                    await MeasureRoutes(test);
+                    if(measuredRoutes!=last){if(test)routeTest=false;await OfferRoute();}
                 }
             }catch(InvalidOperationException){}
             catch(Exception e){Log("Routes: "+e.Message);}

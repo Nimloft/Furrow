@@ -103,7 +103,7 @@ namespace Furrow.SiloDev
             if(m.Msg!=0x111 || ((m.WParam.ToInt64()>>16)&65535)!=0x1800)return false;
             int button=(int)(m.WParam.ToInt64()&65535)-3200;
             if(button<0 || button>2)return false;
-            PlayerAction(button==0?"rewind":button==1?"toggle":"next");
+            PlayerAction(button==0?"rewind":button==1?"toggle":localView!=null?"forward":"next");
             return true;
         }
         void PlayerAction(string action){

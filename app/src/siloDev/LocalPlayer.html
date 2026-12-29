@@ -47,6 +47,8 @@ let noting;function say(s){$('note').textContent=s;$('note').hidden=false;clearT
 back.onclick=()=>{report();send('back')};
 const toggle=()=>{if(v.paused)v.play().catch(()=>{});else v.pause()};
 const jump=n=>{v.currentTime=Math.max(0,Math.min(v.duration||0,v.currentTime+n));reveal()};
+// The end of the video opens the next episode. Without one, move forward like Silo's player.
+function nextNow(){if(extras.next&&v.duration>0){v.currentTime=v.duration;v.play().catch(()=>{})}else jump(10)}
 $('play').onclick=toggle;$('full').onclick=()=>send('full');$('mute').onclick=()=>{v.muted=!v.muted};
 $('volume').oninput=()=>{v.volume=+$('volume').value;v.muted=false};
 let clicks;v.onclick=()=>{clearTimeout(clicks);clicks=setTimeout(toggle,220)};v.ondblclick=()=>{clearTimeout(clicks);send('full')};
@@ -169,7 +171,7 @@ function mediaKeys(more){
   media.metadata=new MediaMetadata({title:more.title||'Furrow',artist:more.artist||'',artwork:more.art?[{src:'data:image/jpeg;base64,'+more.art,sizes:'80x120',type:'image/jpeg'}]:[]});
   const set=(name,run)=>{try{media.setActionHandler(name,run)}catch{/* Unsupported here. */}};
   set('play',()=>v.play().catch(()=>{}));set('pause',()=>v.pause());set('seekbackward',()=>jump(-10));set('seekforward',()=>jump(10));
-  set('nexttrack',more.next?()=>{v.currentTime=v.duration;v.play().catch(()=>{})}:null);
+  set('nexttrack',more.next?nextNow:null);
 }
 function loadEpisode(src,resume,more){
   extras=more;skip.hidden=true;saved=[];wanted=null;peek.hidden=true;preview.removeAttribute('src');preview.load();

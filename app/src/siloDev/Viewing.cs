@@ -78,7 +78,7 @@ namespace Furrow.SiloDev {
                     var d=Records().FirstOrDefault(x=>x.item==item);if(d==null)return;
                     string known;
                     nowProfile=ownerKey!=""?json.Deserialize<string[]>(ownerKey)[2]:Viewing.shelves.TryGetValue(Path.GetFileName(shelf),out known)?known:"";
-                    if(ownerKey!="")Viewing.shelves[Path.GetFileName(shelf)]=nowProfile;
+                    if(ownerKey!="")RememberShelf(Path.GetFileName(shelf),nowProfile);
                     nowSeries=d.series==null?null:ShowName(d);nowTitle=d.title;
                 }else{
                     var scope=await SafeScope();if(scope=="")return;
@@ -92,6 +92,11 @@ namespace Furrow.SiloDev {
                 if(!string.IsNullOrEmpty(nowProfile))Viewing.profile=nowProfile;
             }catch(Exception e){if(!IsDisposed)Log("Now playing: "+e.Message);}
             finally{describing=false;}
+        }
+        void RememberShelf(string key,string profile){
+            string known;
+            if(Viewing.shelves.TryGetValue(key,out known) && known==profile)return;
+            Viewing.shelves[key]=profile;viewingChanged=true;SaveViewing();
         }
         void SaveViewing(){
             viewingSaved=DateTime.UtcNow;
@@ -122,6 +127,13 @@ namespace Furrow.SiloDev {
             top("Top shows",list.Where(x=>x.series!=null).GroupBy(x=>x.series));
             top("Top films",list.Where(x=>x.series==null).GroupBy(x=>x.item));
             return text.ToString().TrimEnd();
+        }
+        // The profile that is open can differ from the one that watched last.
+        async void OpenViewing(){
+            var scope=await SafeScope();
+            if(IsDisposed)return;
+            if(scope!="")Viewing.profile=json.Deserialize<string[]>(scope)[2];
+            ShowViewing();
         }
         void ShowViewing(){
             SaveViewing();

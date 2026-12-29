@@ -389,6 +389,12 @@ namespace Furrow.SiloDev
                 await Until(()=>!f.working && f.ReadQueue().files.Count==0,"automatic retry completes queued download");
                 Check(clock.ElapsedMilliseconds>=850 && f.Records().Single().ready,"bandwidth cap paces real offline bytes");
                 p.limitKiB=0;
+                await f.PaceTransfer(52428800,1);
+                p.limitKiB=1024;
+                var pace=f.PaceTransfer(52428800+65536,1.1);
+                await Task.WhenAny(pace,Task.Delay(3000));
+                bool paced=pace.IsCompleted;p.limitKiB=0;await pace;
+                Check(paced,"a speed limit set during a download does not count what came before it");
                 await BesideTransfer(f);
                 foreach(var d in f.Records().ToArray())await f.DeleteDownload(d);
                 f.RenderLibrary();
@@ -415,12 +421,17 @@ namespace Furrow.SiloDev
                 await f.localView.ExecuteScriptAsync("v.pause();v.volume=.5;v.muted=true");
                 f.PlayerAction("louder");f.PlayerAction("louder");f.PlayerAction("quieter");
                 Check(await f.localView.ExecuteScriptAsync("Math.abs(v.volume-.55)<.001 && !v.muted")=="true","gamepad volume for downloads");
+                f.RunRemote("up");f.RunRemote("up");f.RunRemote("down");
+                Check(await f.localView.ExecuteScriptAsync("Math.abs(v.volume-.6)<.001")=="true","up and down change the volume of a download, as on the keyboard");
                 Check(f.working && f.transfer!=null,"playback leaves the transfer running");
                 f.CloseLocal();
                 await core.ExecuteScriptAsync("frOffline.read=window.realRead;window.holdBlock=false");
                 f.EditQueue(plan=>plan.files.Clear());
-                f.PauseDownload();
+                f.SleepAfterDownloads(true);
+                Shelf(f,"Pause download");
                 await Until(()=>!f.working,"stop the held transfer");
+                bool sleeps=f.sleepAfterDownloads;f.SleepAfterDownloads(false);
+                Check(!sleeps,"pausing a download keeps the PC on");
 
                 var record=f.Records().Single(d=>d.item==saved.item);
                 record.seconds=20;record.duration=60;record.updated=DateTime.UtcNow.ToString("o");f.SaveRecord(record);
@@ -432,6 +443,49 @@ namespace Furrow.SiloDev
                 Check(synced && record.updated==null && record.seconds==20,"offline progress syncs while Downloads is closed");
                 f.ShowDownloads();
                 await Until(()=>f.downloadPanel!=null && f.library.Controls.Count>0 && !f.working,"reopen Downloads");
+            }
+            // Windows lists sound by session. A PC without a sound output has none.
+            static async Task AudioName(Furrow f){
+                await f.localView.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",f.json.Serialize(new {userGesture=true,
+                    expression="window.tone=new AudioContext();{const o=tone.createOscillator(),g=tone.createGain();g.gain.value=.001;o.connect(g).connect(tone.destination);o.start()}"}));
+                List<string> names=null;var wanted=AppName+"|"+Application.ExecutablePath;
+                for(int i=0;i<60;i++){
+                    await Task.Delay(100);
+                    var processes=f.BrowserProcesses();
+                    names=await Task.Run(()=>AudioSessions.Names(processes));
+                    if(names.Count>0 && names.All(x=>x==wanted))break;
+                }
+                await f.localView.ExecuteScriptAsync("tone.close()");
+                if(names.Count==0){Console.WriteLine("SKIP sound name: no sound output");return;}
+                Check(names.All(x=>x==wanted),"Windows lists the sound as Furrow, with its icon: "+string.Join(", ",names));
+            }
+            // Speed tests that Silo sends elsewhere, limits, leaves to people or never answers.
+            static async Task ProbeTests(Furrow f,Uri home,Uri fast){
+                var core=f.web.CoreWebView2;
+                var media=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);media.Start();
+                for(int i=0;i<3;i++){var m=Serve(media,true,"M");}
+                probeMedia="http://"+media.LocalEndpoint+"/";
+                Func<string,Task> test=async mode=>{
+                    probeMode=mode;f.routeTest=true;f.routeRetry=DateTime.MinValue;
+                    await Until(()=>!f.routeTest && !f.measuringRoutes,"speed test, "+(mode??"plain"));
+                };
+                try{
+                    await test("redirect");
+                    Check(f.RouteStatus(fast).EndsWith(" Mbps"),"an address that sends media from another host has a speed: "+f.RouteStatus(fast));
+                    Check(mediaHeaders!="" && mediaHeaders.IndexOf("Authorization",StringComparison.OrdinalIgnoreCase)<0 && mediaHeaders.IndexOf("X-Profile-Token",StringComparison.OrdinalIgnoreCase)<0,"that host never gets the sign-in");
+                    await test("manual");
+                    Check(f.RouteStatus(fast).EndsWith(" Mbps"),"a server that turned off automatic tests still allows this one: "+f.RouteStatus(fast));
+                    await test("limit");
+                    Check(f.RouteStatus(fast)=="Speed test limit reached. Try again in 40 s","a used-up speed test says so: "+f.RouteStatus(fast));
+                    await test("hang");
+                    Check(f.RouteStatus(fast)=="The speed test did not connect" && f.StallRoutes().Contains(fast),"an unanswered speed test keeps the address for buffering: "+f.RouteStatus(fast));
+                    await core.ExecuteScriptAsync("window.realScope=frOffline.scope;frOffline.scope=()=>''");
+                    f.routeTest=true;f.routeRetry=DateTime.MinValue;
+                    await Until(()=>f.RouteStatus(fast)=="Sign in to Silo and choose your profile first","a speed test without a profile says what to do");
+                    f.routeTest=false;await core.ExecuteScriptAsync("frOffline.scope=realScope");
+                    await test(null);
+                    await Until(()=>f.bestRoute==fast,"the faster address is offered again");
+                }finally{probeMode=null;media.Stop();}
             }
             // Direct, CDN, CDN 2, 1080p, a lower 1080p transcode, and then Silo's own lowering.
             static async Task ChainTests(Furrow f,Uri home,Uri second){
@@ -482,6 +536,9 @@ namespace Furrow.SiloDev
                     await core.ExecuteScriptAsync("history.pushState({},null,'/watch/movie:6?file=42');siloStart('2160p');void 0");
                     await Until(()=>chainLog.Count==1,"start another title");
                     Check(chainLog[0]=="C 2160p - 90000" && await page("frRoutes.lower()===''"),"another title keeps the quality chosen for it: "+chainLog[0]);
+                    // A download can start while Furrow asks which address answers.
+                    f.working=true;bool moved=await f.MoveStalled(second);await Task.Delay(300);f.working=false;
+                    Check(!moved && f.routeTarget==null && f.server==third,"playback is not stopped for a move that a download blocks");
                     await core.ExecuteScriptAsync("history.pushState({},null,'/item/movie:sample')");
                     await Until(()=>f.watchPage==null && f.homeServer==null && f.server==home,"return to the usual address after the chain");
 
@@ -538,11 +595,39 @@ namespace Furrow.SiloDev
                     quickProfile="one";f.ForgetRoutes();f.routeRetry=DateTime.MinValue;
                     await Until(()=>f.measuredRoutes!=DateTime.MinValue && !f.measuringRoutes,"check again after changing profile");
                     Check(probes==0 && f.bestRoute==null && f.RouteStatus(fast)=="Ready","an address is ready without a speed test");
-                    f.routeTest=true;f.routeRetry=DateTime.MinValue;
+                    bool stayed=false,testing=false,shown=false;int ticks=0;string seen="";
+                    using(var press=new Timer{Interval=100}){
+                        press.Tick+=delegate{
+                            var dialog=f.OwnedForms.FirstOrDefault(w=>w.Text=="Furrow settings");
+                            if(dialog==null)return;
+                            var body=(BufferedFlow)dialog.Controls.Find("Preferences",true).Single();
+                            Func<string,bool> says=text=>body.Controls.OfType<Label>().Any(l=>l.Text.Contains(text));
+                            seen=string.Join(" | ",body.Controls.OfType<Label>().Select(l=>l.Text).Where(t=>t.Length<90));
+                            if(ticks++==0){
+                                dialog.FormClosing+=(s,e)=>{seen+=" closed: "+e.CloseReason+" by "+new System.Diagnostics.StackTrace().ToString().Split('\n').Skip(1).Take(14).Aggregate("",(a,b)=>a+b.Trim()+"; ");};
+                                body.Controls.OfType<Button>().Single(b=>b.Text=="Test speeds now").PerformClick();return;
+                            }
+                            stayed=true;testing|=says("Testing…");
+                            shown=!f.routeTest && !says("Testing…") && says(f.RouteStatus(fast)) && says(f.RouteStatus(home)) && says("typical");
+                            if(shown || ticks>250){press.Stop();dialog.Close();}
+                        };
+                        press.Start();f.OpenSettings("Servers");
+                    }
+                    Check(stayed,"settings stay open during a speed test");
+                    if(!testing || !shown)Console.WriteLine("Settings after "+ticks+" ticks, testing="+testing+", wanted "+f.routeTest+" "+f.RouteStatus(home)+" "+f.RouteStatus(fast)+": "+seen);
+                    Check(testing && shown,"settings show the test and then its results");
                     await Until(()=>f.bestRoute==fast && f.routeOffer!=null,"the faster address is offered");
                     Check(probes==2 && !f.routeTest,"speeds are tested once, on request "+probes);
+                    f.ForgetRoutes();f.routeRetry=DateTime.MinValue;
+                    for(int i=0;i<1000 && !f.measuringRoutes;i++)await Task.Delay(10);
+                    Check(f.measuringRoutes && probes==2,"another address check is running");
+                    f.routeTest=true;
+                    await Until(()=>f.measuredRoutes!=DateTime.MinValue && !f.measuringRoutes,"the check finishes");
+                    f.routeRetry=DateTime.MinValue;
+                    await Until(()=>probes==4 && !f.routeTest && f.bestRoute==fast,"a speed test asked for during a check still runs");
                     Console.WriteLine("Measured: "+f.RouteStatus(home)+" and "+f.RouteStatus(fast));
                     Check(f.SpeedHistory.Any(x=>x.address==fast.AbsoluteUri) && f.RouteHistory(fast).Contains("typical") && File.Exists(f.HistoryFile),"speed history is kept");
+                    await ProbeTests(f,home,fast);
                     f.SetRouteRule(fast,"busy");f.SaveDesktopPreferences();f.ReadDesktopPreferences();p=f.desktopPrefs;
                     Check(f.RouteRule(fast)=="busy" && p.busyStart==18 && p.busyEnd==23,"address rules persist");
                     f.SetRouteRule(fast,"always");f.SetRouteRule(home,"always");
@@ -592,8 +677,11 @@ namespace Furrow.SiloDev
                     bool wasRegistered=registered,wasCompleted=completed,wasSmart=smartFixture;
                     var shelfBefore=f.Records().Select(d=>d.item).OrderBy(x=>x).ToArray();
                     Check(!shelfBefore.Contains("episode:4") && f.DownloadRoute()==fast,"downloads can use the faster address");
-                    smartFixture=true;fileStarts="";f.Work(()=>f.QueueMovie("episode:4"));
-                    await Until(()=>!f.working && f.Records().Any(d=>d.item=="episode:4" && d.ready),"download from the faster address");
+                    smartFixture=true;fileStarts="";
+                    // Opening Downloads starts a refresh. Work ignores a request made during it.
+                    await Idle(f);f.Work(()=>f.QueueMovie("episode:4"));
+                    try{await Until(()=>!f.working && f.Records().Any(d=>d.item=="episode:4" && d.ready),"download from the faster address");}
+                    catch(Exception){Console.WriteLine("Download state: working="+f.working+" status="+f.transferStatus.Text+" files="+fileStarts+" records="+string.Join(",",f.Records().Select(d=>d.item+":"+d.ready)));throw;}
                     var copy=f.Records().Single(d=>d.item=="episode:4");
                     Check(fileStarts=="B" && new FileInfo(f.MediaFile(copy)).Length==TestVideo().Length,"the faster address served the whole file "+fileStarts);
                     Check(copy.extras==ExtrasDone && Directory.GetFiles(f.shelf,Hash(copy.id)+".*.cues").Length==1,"subtitles come with a fast download");
@@ -714,6 +802,22 @@ namespace Furrow.SiloDev
                 Check(year.StartsWith("3 h 0 min watched on 2 days") && year.Contains("1 film   ·   2 episodes") && year.Contains("Show   ·   2 h 0 min") && !year.Contains("Old") &&
                     ViewingSummary(rows,"2024").StartsWith("Nothing"),"viewing summary");
                 InspectDialog(f,"Furrow   /   Viewing stats","ViewingStats",f.ShowViewing);
+                // Another profile watched last. Its history is not this one's to show or delete.
+                var last=f.Viewing.profile;var here=f.json.Deserialize<string[]>(await f.SafeScope())[2];string shown=null;
+                f.Viewing.days.Add(new ViewedDay{day="2024-05-01",profile="someone",item="movie:9",title="Private film",seconds=600});
+                f.Viewing.profile="someone";
+                using(var look=new Timer{Interval=100}){
+                    look.Tick+=delegate{
+                        var dialog=f.OwnedForms.FirstOrDefault(w=>w.Text=="Furrow   /   Viewing stats");if(dialog==null)return;
+                        look.Stop();shown=f.Viewing.profile;dialog.Close();
+                    };
+                    look.Start();f.OpenViewing();
+                    for(int i=0;i<50 && shown==null;i++)await Task.Delay(100);
+                }
+                f.Viewing.days.RemoveAll(x=>x.profile=="someone");f.Viewing.profile=last;
+                Check(shown==here,"viewing stats belong to the profile that is open: "+(shown==here));
+                f.CloseDownloads();f.Viewing.shelves.Clear();f.ShowDownloads();await Task.Delay(500);await Until(()=>f.library.Controls.Count>0 && !f.working,"open Downloads for the stats");
+                string owner;Check(f.Viewing.shelves.TryGetValue(Path.GetFileName(f.shelf),out owner) && owner==here,"offline viewing is counted before a title was ever played online");
                 Check(f.UpdateJumpList(),"taskbar shortcuts");
 
                 f.StartRemote(System.Net.IPAddress.Loopback);
@@ -761,6 +865,10 @@ namespace Furrow.SiloDev
                 try{
                     await save("episode:3");
                     var d=f.Records().Single();var path=f.MediaFile(d);var original=File.ReadAllBytes(path);
+                    bool refused=false;
+                    using(new FileStream(f.RecordFile(d),FileMode.Open,FileAccess.Read,FileShare.Read))
+                        try{f.LocalChoice(d,"delay:0.5");}catch(IOException){refused=true;}
+                    Check(!refused,"a locked file does not interrupt the offline player");
                     Action<bool> unfinished=part=>{
                         File.Delete(path+".part");File.WriteAllBytes(part?path+".part":path,original);if(part)File.Delete(path);
                         d=f.Records().Single();d.ready=false;d.size=original.Length;d.validator="\"fixture\"";f.SaveRecord(d);f.RenderLibrary();fileStarts="";
@@ -1054,12 +1162,19 @@ namespace Furrow.SiloDev
                 await Until(()=>f.localView!=null && f.localView.CoreWebView2!=null,"offline autoplay player ready");
                 await WaitFor(f.localView.CoreWebView2,"v.readyState>=2");
                 await PlayerExtras(f,first);
+                f.RunRemote("next");
+                await Until(()=>f.localItem=="episode:2","Next on the phone remote opens the next saved episode");
+                f.CloseLocal();await Idle(f);
+                f.PlayLocal(first);
+                await Until(()=>f.localView!=null && f.localView.CoreWebView2!=null,"play the first episode again");
+                await WaitFor(f.localView.CoreWebView2,"v.readyState>=2");
                 f.StartEpisodes(2,false);
                 await f.localView.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
                     f.json.Serialize(new {expression="v.currentTime=59.7;v.play()",userGesture=true}));
                 await Until(()=>f.localItem=="episode:2" && f.localView.CoreWebView2!=null,"offline next episode opens");
                 await WaitFor(f.localView.CoreWebView2,"v.currentTime>0 && !v.paused");
                 Check(await f.localView.ExecuteScriptAsync("v.currentTime>0 && !v.paused && !v.muted")=="true","offline autoplay starts media with audio");
+                await AudioName(f);
                 await f.localView.ExecuteScriptAsync("v.currentTime=48");
                 await Until(()=>f.keepWatching.Visible,"offline countdown appears on final episode");
                 await f.localView.ExecuteScriptAsync("v.currentTime=59.8");
