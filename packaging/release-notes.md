@@ -1,22 +1,23 @@
 ## Furrow @VERSION@ for Windows
 
-Furrow 1.1 brings more reliable 4K streaming, a frameless mini player and scheduled offline downloads to Windows.
+Furrow 1.2 can switch address when playback keeps buffering, can turn on Windows HDR for HDR titles, and has a new offline player.
 
 [Download Furrow-Setup.exe](https://github.com/Nimloft/Furrow/releases/download/v@VERSION@/Furrow-Setup.exe) for Windows 10 or 11 x64 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Run the installer for your Windows account. SmartScreen may warn because the installer has no Authenticode signature.
 
 ### What's new
 
-- Stream compatible 4K HEVC HDR titles without re-encoding the video. Silo may still convert audio. Press Ctrl+Shift+I for playback statistics.
-- Press Ctrl+M for a frameless, always-on-top mini player. Press it again or use Esc to restore the window.
-- Press F2 and search settings with Ctrl+F. Choose a theme and accent, remap shortcuts or enable tray controls and notifications.
-- Queue films and seasons, schedule downloads and limit transfer speed. Queued and Smart Downloads pause on metered networks by default.
-- Use Ctrl+D → Travel mode to check saved videos before leaving. Enable offline autoplay to continue through saved episodes.
-- Press Ctrl+Shift+S during an episode to stop playback or close Furrow after one to five episodes.
-- Library artwork now follows Silo’s image sizing and filtering. Settings text and controls fit better in small windows.
+- If your server has several addresses, Furrow can try each one when a stream keeps buffering, then 1080p, then a lower bitrate. Turn it on under F2 → Servers. Sign in to each address once first.
+- Turn on Windows HDR automatically for HDR titles, use Night sound for clearer speech and pick the screen for fullscreen under F2 → Playback.
+- Downloads include text subtitles, Skip intro and credits, playback speed and timeline previews.
+- Choose which version to download, move the download folder and keep using the queue while files transfer. Interrupted downloads recover properly.
+- Get a notification when a show has a new episode, and add it to the queue automatically.
+- Control Furrow from a phone on the same Wi-Fi, see your viewing stats and back up your settings under F2 → Desktop.
+- Plan and Channels now use films from your whole library. Home artwork is sharp as soon as you select a title.
+- Starting Furrow again shows the window that is already open.
 
-### Updating from 1.0.0
+### Updating from 1.1.0 or 1.0.0
 
-Start Furrow and choose **Install and restart** when the verified update is ready. You can also open **Settings → Furrow → Check for updates**. The update keeps your standalone profile and downloads.
+Start Furrow and choose **Install and restart** when the verified update is ready. You can also open **Settings → Furrow → Check for updates**. The update keeps your sign-in, settings and downloads.
 
 ### Upgrading from a preview
 

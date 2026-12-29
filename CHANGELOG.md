@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 29 December 2026
 
 ### Several addresses
 
@@ -24,17 +24,16 @@
 - **Skip intro**, **Skip recap** and **Skip credits** work offline when Silo has the times. Press **S**, or **A** on a gamepad.
 - Play downloads at 0.75× to 2× without changing the pitch. Press **<** or **>** to change speed.
 - **F2 → Downloads → Season and Smart quality** picks 4K, 1080p, 720p or the smallest file for whole seasons and Smart Downloads.
+- The offline player has new controls. Point at the timeline for a small preview picture, and see where the intro and credits are.
+- Set subtitle size, position and timing under **Options**. Press **G** or **H** to move subtitles by a quarter of a second. Timing is saved for each title.
+- The PC stays awake while files download. **Sleep this PC when downloads finish** gives a one minute warning first.
+- **Tell me about new episodes** sends a Windows notification for a show and can add new episodes to the queue. Furrow checks once an hour while open.
 
 ### Plan, recaps and moments
 
 - Tonight’s Pick, Finish by and Channels use films from the whole library, not only the Home rows. Large libraries use a sample of about 1,000 films. Home rows are used if the library cannot be read.
 - **Previously On** keeps a recap for each show you watch, up to 40.
 - Export saved moments to a file and import them on another PC or after a reset.
-
-- The offline player has new controls. Point at the timeline for a small preview picture, and see where the intro and credits are.
-- Set subtitle size, position and timing under **Options**. Press **G** or **H** to move subtitles by a quarter of a second. Timing is saved for each title.
-- The PC stays awake while files download. **Sleep this PC when downloads finish** gives a one minute warning first.
-- **Tell me about new episodes** sends a Windows notification for a show and can add new episodes to the queue. Furrow checks once an hour while open.
 
 ### Picture, sound and Windows
 
@@ -65,18 +64,10 @@
 - Starting Furrow again shows the window that is already open, or hidden in the notification area, instead of opening a second copy.
 - A download interrupted after its last byte now finishes. It used to stop with “Silo returned 416” every time. Files that were complete when Furrow closed are kept.
 - A saved title is no longer reported as stopped when Silo misses the final message.
-- Pausing while subtitles are being saved also pauses the queue.
-- Subtitles and skip points are saved after connection problems, however many there were.
-- A new episode is not missed when the queue cannot be saved, and an episode you already have is not downloaded again.
 - Smart Downloads continues with your other shows when one is unavailable or the storage limit is reached.
 - Downloads removed from Silo elsewhere can be removed in Furrow.
-- If a title has no file at your chosen quality or lower, Furrow takes the closest higher one instead of Silo’s first.
-- A downloaded title you have finished starts from the beginning. Offline subtitles move up while the controls are showing.
-- HDR is turned off on a later try if Windows refuses the first time. Night sound works again after a stream that did not allow it.
-- Viewing stats include a title when its first lookup fails.
-- The phone remote keeps working after many page loads and shows a new code when the PC’s address changes.
+- A downloaded title you have finished starts from the beginning.
 - Global shortcuts stay enabled when another app holds a key as Furrow starts.
-- Restoring a backup made with standard appearance settings resets them.
 
 ## 1.1.0 — 21 December 2026
 

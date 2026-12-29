@@ -5,7 +5,7 @@
 <p align="center">A Windows desktop client for your <a href="https://siloserver.org">Silo</a> media server.</p>
 <p align="center">
   <strong><a href="https://github.com/Nimloft/Furrow/releases/latest/download/Furrow-Setup.exe">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new in 1.1.0</a>
+  &nbsp; · &nbsp; <a href="CHANGELOG.md">What’s new in 1.2.0</a>
   &nbsp; · &nbsp; <a href="docs/WINDOWS.md">Windows guide</a>
 </p>
 
@@ -45,7 +45,7 @@ Silo handles audio languages, subtitles, Next Up, Requests and Watch Party where
 
 ![Silo playback settings in Furrow with the desktop settings entry and Omega speed comparison](docs/media/playback.png)
 
-On Omega servers, **Compare speeds** shows latency and live throughput for available routes. You choose whether to switch.
+On Omega servers, **Compare speeds** shows latency and live throughput for available routes. You choose whether to switch. If your server has several addresses, turn on **F2 → Servers → Switch when playback keeps buffering** and Furrow tries the others, then a lower quality.
 
 | Shortcut | Action |
 | --- | --- |
